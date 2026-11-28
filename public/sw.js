@@ -1,6 +1,6 @@
 // Service worker: שומר את מעטפת המשחק כדי שייפתח מיד, וכדי שמצב יחיד יעבוד גם בלי אינטרנט. החדר החי תמיד מהרשת.
-const VERSION = 'trivia-v2';
-const SHELL = ['/', '/index.html', '/app.css?v=2', '/app.js?v=2', '/engine.js?v=2', '/questions.js?v=2', '/qrcode.js?v=2', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'];
+const VERSION = 'trivia-v3';
+const SHELL = ['/', '/index.html', '/app.css?v=3', '/app.js?v=3', '/engine.js?v=3', '/questions.js?v=3', '/qrcode.js?v=3', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION)

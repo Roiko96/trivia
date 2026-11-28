@@ -97,7 +97,7 @@ async function fullGame() {
     const s = await L[0].until((x) => x.state.phase === 'ask' && x.state.n === qi, 4000, 'שאלה ' + qi);
     assert.strictEqual(s.total, 5);
     assert.strictEqual(s.q.opts.length, 4);
-    for (const l of L) { await l.until((x) => x.state.phase === 'ask' && x.state.n === qi); assert.ok(!/"correct"|"x":|"results"/.test(l.raw), 'התשובה דלפה בזמן השאלה'); }
+    for (const l of L) { await l.until((x) => x.state.phase === 'ask' && x.state.n === qi); assert.ok(!/"correct"|"x":|"results"|"order"|"id":"[a-z]+\d\d"/.test(l.raw), 'התשובה דלפה בזמן השאלה'); }
     const right = correctOf(s);
     const wrong = (right + 1) % 4;
     let p1Early = false;
@@ -230,6 +230,26 @@ async function timeoutAndRestart() {
   await actAs(code, T[0], 'leave'); await actAs(code, T[1], 'leave');
   L[0].close();
   ok('הפעלה מחדש באמצע משחק: החדר, הניקוד והשעון ממשיכים');
+
+  // סטטיסטיקה לשאלות: נספרת רק בחדרים אמיתיים, בלי שום פרט על השחקנים, ושורדת הפעלה מחדש
+  await sleep(1800);
+  const raw = fs.readFileSync(path.join(DATA, 'stats.json'), 'utf8');
+  const st = JSON.parse(raw);
+  const ids = Object.keys(st);
+  assert.ok(ids.length >= 4 && ids.length <= 5, 'סטטיסטיקה לכל שאלה שנשאלה: ' + ids.length);
+  ids.forEach((id) => { const s = st[id]; assert.ok(BANK.some((q) => q.id === id)); assert.ok(s.n >= 1 && s.ok + s.miss <= s.n && s.pick.reduce((a, b) => a + b, 0) + s.miss === s.n, JSON.stringify(s)); assert.strictEqual(s.pick[0], s.ok, 'התשובה הנכונה נספרת לפי הסדר במאגר'); });
+  assert.ok(!/אלף|בית|pp-|token/.test(raw), 'אין שמות או טוקנים בסטטיסטיקה');
+  ok('סטטיסטיקה אנונימית לשאלות נשמרת, כולל אחרי הפעלה מחדש');
+  assert.strictEqual((await post('/api/qreport', { id: ids[0], token: T[0] })).status, 200);
+  assert.strictEqual((await post('/api/qreport', { id: ids[0], token: 'qa-x-0000000000000000' })).status, 200);
+  assert.strictEqual((await post('/api/qreport', { id: 'nope99' })).status, 400);
+  const qr = JSON.parse(fs.readFileSync(path.join(DATA, 'qreports.json'), 'utf8'));
+  assert.deepStrictEqual(qr.map((r) => r.id), [ids[0]], 'דיווח אמיתי נרשם, דיווח של בדיקה לא');
+  assert.deepStrictEqual(Object.keys(qr[0]).sort(), ['id', 't']);
+  let limited = false;
+  for (let i = 0; i < 35; i++) if ((await post('/api/qreport', { id: ids[0], token: 'qa-x-0000000000000000' }, { 'x-forwarded-for': '203.0.113.50' })).status === 429) { limited = true; break; }
+  assert.ok(limited, 'הצפת דיווחים נחסמת');
+  ok('דיווח על טעות בשאלה נרשם בלי פרטים מזהים, ומוגבל בקצב');
 }
 
 async function edges() {
@@ -269,6 +289,7 @@ async function edges() {
   const html = await idx.text();
   assert.ok(/<html lang="he" dir="rtl">/.test(html));
   assert.strictEqual(await fetch(B + '/ABCD').then((r) => r.text()), html, 'קישור לחדר מגיש את העמוד הראשי');
+  assert.ok(!/"order"/.test(JSON.stringify(html)));
   for (const f of ['/app.js', '/app.css', '/engine.js', '/questions.js', '/qrcode.js', '/sw.js', '/manifest.webmanifest', '/privacy.html', '/terms.html', '/accessibility.html', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/og.jpg']) {
     const r = await fetch(B + f); const body = Buffer.from(await r.arrayBuffer());
     assert.ok(r.status === 200 && body.length > 200 && !body.toString('utf8', 0, 60).includes('<!doctype html>') === !/\.html$/.test(f), 'קובץ חסר או שגוי: ' + f);

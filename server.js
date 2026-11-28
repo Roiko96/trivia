@@ -13,6 +13,8 @@ const PUBLIC = path.join(__dirname, 'public');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'rooms.json');
 const REPORTS_FILE = path.join(DATA_DIR, 'reports.json');
+const STATS_FILE = path.join(DATA_DIR, 'stats.json'); // סטטיסטיקה אנונימית לכל שאלה: כמה ענו, כמה צדקו, ומה בחרו
+const QREPORTS_FILE = path.join(DATA_DIR, 'qreports.json'); // דיווחים של שחקנים על טעות בשאלה
 
 const MAX_ROOMS = Number(process.env.MAX_ROOMS || 20000); // תקרת בטיחות בלבד, לא מגבלה על הקהל
 const MAX_PLAYERS = 40;
@@ -120,6 +122,35 @@ function logReport(room, by, target) {
 const BAD_NAME = /זונה|שרמוט|מניאק|כוס ?אמ|כוסאמ|בן ?זונ|מזדיינ|היטלר|נאצי|סקס|פורנו|fuck|shit|bitch|cunt|nigg|hitler|nazi|porn|sex/i;
 function badName(n) { return BAD_NAME.test(String(n).replace(/[\s._\-*]+/g, '')) || BAD_NAME.test(String(n)); }
 
+// ---------- סטטיסטיקה ודיווחים על שאלות: בלי שום פרט על השחקנים ----------
+let stats = {};
+let statsDirty = false;
+function bumpStats(room) {
+  const q = room.q;
+  if (!q || !q.order || isQaRoom(room)) return;
+  const s = stats[q.id] || (stats[q.id] = { n: 0, ok: 0, miss: 0, pick: [0, 0, 0, 0] });
+  for (const p of room.players) {
+    const a = q.answers[p.id];
+    if (!a && !(p.conns > 0)) continue; // מי שהתנתק לא נספר
+    s.n++;
+    if (!a) { s.miss++; continue; }
+    s.pick[q.order[a.c]]++; // לפי הסדר במאגר: 0 היא התשובה הנכונה
+    if (a.c === q.correct) s.ok++;
+  }
+  statsDirty = true;
+}
+function logQuestionReport(id) {
+  try {
+    let list = [];
+    try { list = JSON.parse(fs.readFileSync(QREPORTS_FILE, 'utf8')) || []; } catch { list = []; }
+    const cut = Date.now() - 180 * 24 * 3600e3;
+    list = list.filter((r) => r && r.t > cut).slice(-5000);
+    list.push({ t: Date.now(), id });
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(QREPORTS_FILE, JSON.stringify(list));
+  } catch { /* best effort */ }
+}
+
 // ---------- game flow ----------
 function clearTimer(room) {
   const t = timers.get(room.code);
@@ -139,7 +170,7 @@ function setQuestion(room) {
   const src = BY_ID.get(room.ids[room.n]);
   const q = E.prepare(src, rnd);
   const startsAt = now() + LEAD_MS;
-  room.q = { id: q.id, text: q.text, opts: q.opts, correct: q.correct, x: q.x, startsAt, endsAt: startsAt + room.settings.secs * 1000, answers: {} };
+  room.q = { id: q.id, text: q.text, opts: q.opts, correct: q.correct, order: q.order, x: q.x, startsAt, endsAt: startsAt + room.settings.secs * 1000, answers: {} };
   room.phase = 'ask';
   room.last = null;
   arm(room, room.q.endsAt + GRACE_MS, reveal);
@@ -170,10 +201,11 @@ function reveal(room) {
     if (a) counts[a.c]++;
     results[p.id] = E.applyAnswer(p, a, q.correct, dur);
   }
+  bumpStats(room);
   const lastQ = room.n + 1 >= room.total;
   const joke = !lastQ && (room.n + 1) % JOKE_EVERY === 0 && room.jokes && room.jokes.length ? JOKES[room.jokes.pop()] : null;
   room.phase = 'reveal';
-  room.last = { n: room.n, correct: q.correct, x: q.x, counts, results, joke, nextAt: now() + REVEAL_MS + (joke ? JOKE_MS : 0), lastQ };
+  room.last = { n: room.n, id: q.id, correct: q.correct, x: q.x, counts, results, joke, nextAt: now() + REVEAL_MS + (joke ? JOKE_MS : 0), lastQ };
   arm(room, room.last.nextAt, advance);
 }
 
@@ -310,11 +342,16 @@ function scheduleSave() {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(snapshot()));
       fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
+      if (statsDirty) { statsDirty = false; fs.writeFileSync(STATS_FILE + '.tmp', JSON.stringify(stats)); fs.renameSync(STATS_FILE + '.tmp', STATS_FILE); }
     } catch (e) { console.error('save failed', e.message); }
   }, 1500);
 }
 function isQaRoom(r) { return r.players.length > 0 && r.players.every((p) => /^qa-/.test(String(p.token))); }
 function load() {
+  try {
+    const st = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8'));
+    for (const id of Object.keys(st)) if (BY_ID.has(id) && st[id] && Array.isArray(st[id].pick)) stats[id] = st[id];
+  } catch { /* אין עדיין סטטיסטיקה */ }
   try {
     const arr = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     for (const r of arr) {
@@ -342,6 +379,7 @@ function dropRoom(room) {
 const floodLimiter = new Map(); // הצפה: יותר מ-1,500 פעולות בעשר שניות מאותה כתובת
 const missLimiter = new Map(); // ניחוש קודים: יותר מ-40 חדרים שלא קיימים בעשר דקות
 const createLimiter = new Map(); // יותר מ-30 חדרים חדשים בעשר דקות
+const flagLimiter = new Map(); // יותר מ-30 דיווחים על שאלות בעשר דקות
 function tooMany(map, ip, windowMs, max) {
   const t = now();
   let e = map.get(ip);
@@ -363,7 +401,7 @@ setInterval(() => {
   }
   const t = now();
   for (const [ip, arr] of createLimiter) if (!arr.some((x) => t - x < 10 * 60e3)) createLimiter.delete(ip);
-  for (const m of [floodLimiter, missLimiter]) for (const [ip, e] of m) if (t - e.t > 10 * 60e3) m.delete(ip);
+  for (const m of [floodLimiter, missLimiter, flagLimiter]) for (const [ip, e] of m) if (t - e.t > 10 * 60e3) m.delete(ip);
 }, 10 * 60e3).unref();
 
 // ---------- שאלת היום (לווידג׳טים ולאפליקציה): אותה שאלה לכולם באותו יום ----------
@@ -450,6 +488,15 @@ const server = http.createServer(async (req, res) => {
       const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' });
       return res.end(JSON.stringify(daily(day)));
+    }
+
+    if (p === '/api/qreport' && req.method === 'POST') {
+      const b = await readBody(req);
+      const id = clean(b.id, 12);
+      if (!BY_ID.has(id)) return json(res, 400, { error: 'שאלה לא מוכרת' });
+      if (!direct && tooMany(flagLimiter, ip, 10 * 60e3, 30)) return json(res, 429, { error: 'יותר מדי דיווחים, נסו עוד כמה דקות' });
+      if (!/^qa-/.test(String(b.token || ''))) logQuestionReport(id);
+      return json(res, 200, { ok: true });
     }
 
     if (p === '/api/create' && req.method === 'POST') {
@@ -581,6 +628,7 @@ function shutdown() {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(DATA_FILE, JSON.stringify(snapshot()));
+    if (statsDirty) fs.writeFileSync(STATS_FILE, JSON.stringify(stats));
   } catch { /* ignore */ }
   process.exit(0);
 }

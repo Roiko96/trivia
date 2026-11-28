@@ -278,7 +278,7 @@
       const res = E.applyAnswer(p, ans, q.correct, q.endsAt ? q.endsAt - q.startsAt : 0);
       const lastQ = g.n + 1 >= g.total;
       const joke = !lastQ && (g.n + 1) % 3 === 0 && g.jokes.length ? JOKES[g.jokes.pop()] : null;
-      g.last = { n: g.n, correct: q.correct, x: q.x, counts, results: { [p.id]: res }, joke, nextAt: 0, lastQ };
+      g.last = { n: g.n, id: q.id, correct: q.correct, x: q.x, counts, results: { [p.id]: res }, joke, nextAt: 0, lastQ };
       g.phase = 'reveal';
       this.push();
     },
@@ -465,6 +465,7 @@
     return `<li class="opt o${i}${right ? ' right' : ''}${mine && !right ? ' wrong' : ''}${!right && !mine ? ' dim' : ''}"><span class="key" aria-hidden="true">${right ? '✓' : mine ? '✗' : KEYS[i]}</span><span class="txt">${esc(o)}${right ? '<span class="sr"> · התשובה הנכונה</span>' : ''}${mine ? '<span class="sr"> · התשובה שלך</span>' : ''}</span>${!r.local && multi ? `<span class="cnt"><span class="sr">ענו כך: </span>${v.counts[i]}<span aria-hidden="true"> 👤</span></span>` : ''}</li>`;
   }).join('')}</ul>
       ${v.x ? `<div class="fact"><span aria-hidden="true">💡</span><p>${esc(v.x)}</p></div>` : ''}
+      ${v.id ? (S.flagged === v.id ? '<p class="flagged">תודה, נבדוק את השאלה הזאת.</p>' : `<button class="link flag" data-act="flag" data-fid="flag">יש טעות בשאלה? דווחו לנו</button>`) : ''}
       ${v.joke ? `<div class="joke"><span class="jl"><span aria-hidden="true">😄</span> הפסקת בדיחה</span><p>${esc(v.joke)}</p></div>` : ''}
       ${multi ? `<section aria-label="טבלה"><h2 class="sec-t">טבלה</h2>${board(r, 5)}</section>` : ''}
       ${r.local ? '' : `<div class="rxbar" role="group" aria-label="תגובות">${Object.keys(RX).map((k) => `<button class="rxb" data-act="react" data-v="${k}" data-fid="rx-${k}" aria-label="${RX[k][1]}"><span aria-hidden="true">${RX[k][0]}</span></button>`).join('')}</div>`}
@@ -652,6 +653,13 @@
     ready: () => act('ready'),
     answer: (v) => answer(Number(v)),
     react: (v) => { vibrate(10); api('/api/act', { code: S.code, token: S.token, type: 'react', emoji: v }).catch(() => {}); },
+    flag: () => {
+      const id = S.room && S.room.reveal && S.room.reveal.id;
+      if (!id || S.flagged === id) return;
+      S.flagged = id;
+      render();
+      api('/api/qreport', { id, token: S.token }).then(() => toast('הדיווח התקבל, תודה')).catch((e) => { S.flagged = null; render(); toast(e.message); });
+    },
     players: sheetPlayers,
     avatar: sheetAvatar,
     'pick-avatar': (v) => { closeSheet(); act('avatar', { avatar: AVATARS[Number(v)] }).catch(() => {}); },

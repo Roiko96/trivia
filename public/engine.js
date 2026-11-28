@@ -35,7 +35,7 @@
   }
   function prepare(q, rnd) {
     const order = numericOrder(q.a) || shuffle([0, 1, 2, 3], rnd);
-    return { id: q.id, text: q.q, opts: order.map((i) => q.a[i]), correct: order.indexOf(0), x: q.x || '', t: q.t, d: q.d };
+    return { id: q.id, text: q.q, opts: order.map((i) => q.a[i]), correct: order.indexOf(0), order, x: q.x || '', t: q.t, d: q.d };
   }
 
   // בוחר שאלות למשחק: בלי חזרות, עולה בקושי, ובלי אותו נושא פעמיים ברצף

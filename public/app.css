@@ -214,6 +214,8 @@ button.opt:active { transform: scale(.98); }
 .opts.done .opt.dim .cnt { background: var(--fill); color: var(--label); }
 .fact, .joke { border-radius: 18px; padding: 14px 16px; background: var(--card); box-shadow: var(--shadow); }
 .fact { display: flex; gap: 10px; align-items: flex-start; font-size: 17px; }
+.link.flag { align-self: center; font-size: 14px; font-weight: 500; color: var(--label2); text-decoration: underline; min-height: 40px; }
+.flagged { text-align: center; font-size: 14px; color: var(--label2); min-height: 40px; display: grid; place-items: center; }
 .joke { border: 2px dashed var(--brand); }
 .joke .jl { display: block; font-size: 14px; font-weight: 800; color: var(--brand); margin-bottom: 4px; }
 @media (prefers-color-scheme: dark) { .joke .jl { color: #A9A8FF; } .joke { border-color: #A9A8FF; } }

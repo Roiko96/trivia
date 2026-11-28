@@ -17,6 +17,7 @@ __NAME___run() {
 
   echo "--- 1/7 גיבוי -> $BK"
   mkdir -p "$BK/site" && cp -a "$ROOT/server.js" "$ROOT/qa.js" "$ROOT/package.json" "$ROOT/public" "$BK/site/" || { echo "X הגיבוי נכשל. לא שיניתי כלום."; return 1; }
+  [ -f "$ROOT/stats.js" ] && cp -a "$ROOT/stats.js" "$BK/site/"
   [ -d "$ROOT/data" ] && cp -a "$ROOT/data" "$BK/data"
   echo "    V הגרסה הנוכחית גובתה"
 
@@ -35,7 +36,7 @@ TRIVIA_FILES
 
   # החזרה לאחור: הקבצים מהגיבוי חוזרים למקום והמשחק מופעל מחדש
   __NAME___revert() {
-    rm -rf "$ROOT/public" "$ROOT/server.js" "$ROOT/qa.js" "$ROOT/package.json"
+    rm -rf "$ROOT/public" "$ROOT/server.js" "$ROOT/qa.js" "$ROOT/stats.js" "$ROOT/package.json"
     cp -a "$BK/site/." "$ROOT/" && chown -R 1000:1000 "$ROOT"
     docker restart -t 8 "$NAME" >/dev/null 2>&1
     for i in $(seq 1 20); do curl -fs --max-time 3 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && { echo "V הגרסה הקודמת חזרה ורצה: $(curl -s --max-time 3 "http://127.0.0.1:$PORT/api/health")"; return 0; }; sleep 2; done
@@ -43,7 +44,7 @@ TRIVIA_FILES
   }
 
   echo "--- 3/7 החלפת הקבצים"
-  rm -rf "$ROOT/public" "$ROOT/server.js" "$ROOT/qa.js" "$ROOT/package.json"
+  rm -rf "$ROOT/public" "$ROOT/server.js" "$ROOT/qa.js" "$ROOT/stats.js" "$ROOT/package.json"
   cp -a "$TMP/." "$ROOT/" && rm -rf "$TMP"
   chown -R 1000:1000 "$ROOT"
   echo "    V הקבצים הוחלפו (תיקיית הנתונים data לא נגעתי)"

@@ -199,6 +199,10 @@ async function answerWhenOpen(page, how) {
         await shot(host, '13-reveal-right');
         await shot(p2, '13-reveal-wrong-dark');
         assert.ok(/התשובה הנכונה/.test(await p2.evaluate(() => document.querySelector('#live').textContent)), 'קורא מסך שומע את התשובה');
+        // דיווח על טעות בשאלה
+        await p3.click('[data-act="flag"]');
+        await p3.waitForSelector('.flagged');
+        await p3.waitForFunction(() => /הדיווח התקבל/.test(document.querySelector('#toast').textContent));
         // תגובה מגיעה לכולם עם השם
         await p2.click('[data-act="react"][data-v="laugh"]');
         await host.waitForSelector('.floater');
