@@ -194,8 +194,20 @@ function setQuestion(room) {
   arm(room, room.q.endsAt + GRACE_MS, reveal);
 }
 
+// דירוג קושי מדוד: כל 10 דקות מחשבים מחדש לפי הסטטיסטיקה האנונימית של התשובות (stats). ראו E.calibrate.
+const CAL_MIN = Number(process.env.CAL_MIN) || 40; // כמה תשובות צריך לפני שסומכים על המדידה של שאלה
+let cal = { at: 0, bank: BANK, changed: 0 };
+function bankNow() {
+  if (now() - cal.at > 10 * 60e3) {
+    const c = E.calibrate(BANK, stats, CAL_MIN);
+    // רמת "קל" חייבת מספיק שאלות קלות. אם המדידה מרוקנת אותה, נשארים עם הדירוג הכתוב
+    cal = c.bank.filter((q) => q.d === 1).length >= 60 ? { at: now(), bank: c.bank, changed: c.changed } : { at: now(), bank: BANK, changed: 0 };
+  }
+  return cal.bank;
+}
+
 function startGame(room) {
-  const picked = E.pickQuestions(BANK, { count: room.settings.count, level: room.settings.level, pack: room.settings.pack || 'all', used: room.used }, rnd);
+  const picked = E.pickQuestions(bankNow(), { count: room.settings.count, level: room.settings.level, pack: room.settings.pack || 'all', used: room.used }, rnd);
   if (picked.reset) room.used = [];
   room.ids = picked.list.map((q) => q.id);
   room.used = room.used.concat(room.ids).slice(-BANK.length);
@@ -287,6 +299,11 @@ function act(room, me, b) {
       if (b.pack != null) { if (!E.PACK_KEYS.includes(b.pack)) return 'חבילה לא תקינה'; room.settings.pack = b.pack; }
       return null;
     }
+    case 'lock': { // נעילת החדר: אף אחד חדש לא מצטרף. מי שכבר בחדר ממשיך וחוזר כרגיל.
+      if (!host) return 'רק מי שפתח את החדר נועל אותו';
+      room.settings.locked = b.on === true;
+      return null;
+    }
     case 'avatar': {
       if (!AVATARS.includes(b.avatar)) return 'דמות לא תקינה';
       if (room.players.some((p) => p !== me && p.avatar === b.avatar)) return 'הדמות הזאת כבר תפוסה';
@@ -342,6 +359,7 @@ function act(room, me, b) {
       const target = room.players.find((p) => p.id === b.id);
       if (!target || target === me) return 'שחקן לא נמצא';
       removePlayer(room, target);
+      room.settings.locked = true; // מי שהוסר לא יכול לחזור עם הקוד. המארח יכול לפתוח את החדר שוב
       if (room.phase === 'ask' && room.q && allAnswered(room)) { clearTimer(room); reveal(room); }
       return null;
     }
@@ -522,7 +540,7 @@ const server = http.createServer(async (req, res) => {
   if (!direct && req.method === 'POST' && tooMany(floodLimiter, ip, 10e3, 1500)) return json(res, 429, { error: 'יותר מדי בקשות, נסו עוד רגע' });
 
   try {
-    if (p === '/api/health') return json(res, 200, { ok: true, rooms: rooms.size, questions: BANK.length, live: totalStreams, cap: MAX_CONNS, lag: lagMs });
+    if (p === '/api/health') return json(res, 200, { ok: true, rooms: rooms.size, questions: BANK.length, live: totalStreams, cap: MAX_CONNS, lag: lagMs, cal: (bankNow(), cal.changed) });
 
     // קישור לחדר (https://trivia.roikodev.com/ABCD) נפתח ישר באפליקציה אצל מי שהתקין אותה. בלי האפליקציה: האתר הרגיל.
     if (p === '/.well-known/apple-app-site-association' || p === '/apple-app-site-association') {
@@ -537,7 +555,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/daily' && req.method === 'GET') {
       const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' });
-      return res.end(JSON.stringify(daily(day)));
+      // promo: האם האפליקציה מציגה את הכרטיס "עוד משחק מאיתנו". מכבים בלי build: יוצרים את הקובץ data/promo-off
+      return res.end(JSON.stringify(Object.assign(daily(day), { promo: !fs.existsSync(path.join(DATA_DIR, 'promo-off')) })));
     }
 
     if (p === '/api/qreport' && req.method === 'POST') {
@@ -584,6 +603,7 @@ const server = http.createServer(async (req, res) => {
       if (!me) {
         if (!name) return json(res, 400, { error: 'צריך שם' });
         if (badName(name)) return json(res, 400, { error: 'השם הזה לא מתאים. בוחרים שם אחר' });
+        if (room.settings.locked) return json(res, 403, { error: 'החדר נעול. מבקשים ממי שפתח אותו לפתוח את הנעילה' });
         if (room.players.length >= MAX_PLAYERS) return json(res, 403, { error: `החדר מלא: עד ${MAX_PLAYERS} משתתפים` });
         if (totalStreams >= MAX_CONNS) return json(res, 503, { error: 'השרת עמוס כרגע. מנסים שוב בעוד דקה' });
         me = addPlayer(room, name, token);

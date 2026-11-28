@@ -27,7 +27,7 @@
   const COUNT_OPTS = E.COUNTS.map((v) => [v, String(v)]);
   const SECS_OPTS = E.SECS.map((v) => [v, String(v)]);
   const LEVEL_OPTS = [['mix', 'מעורב'], ['hard', 'קשה'], ['easy', 'קל, למשפחה']];
-  const PACK_OPTS = [['all', 'הכול'], ['life', 'על החיים'], ['party', 'מסיבה'], ['il', 'ישראל'], ['hag', 'חגים ומסורת']];
+  const PACK_OPTS = [['all', 'הכול'], ['hanuka', 'חנוכה'], ['life', 'על החיים'], ['party', 'מסיבה'], ['il', 'ישראל'], ['hag', 'חגים ומסורת']];
   const packName = (p) => (PACK_OPTS.find((x) => x[0] === p) || PACK_OPTS[0])[1];
   const SITE = 'טריוויה - אונליין';
   const OK_WORDS = ['נכון!', 'בול!', 'יש!', 'מדויק!', 'יפה מאוד!', 'איזה ראש!', 'פגיעה בול!'];
@@ -432,6 +432,7 @@
           <button class="btn gray small" data-act="${navigator.share ? 'share-room' : 'copy'}" data-fid="share">${navigator.share ? '<span aria-hidden="true">📲</span> שיתוף' : '<span aria-hidden="true">🔗</span> קישור'}</button>
           <button class="btn gray small" data-act="qr" data-fid="qr" aria-label="קוד QR להצטרפות"><span aria-hidden="true">▦</span> QR</button>
         </div>
+        ${r.settings.locked ? `<p class="locknote"><span aria-hidden="true">🔒</span> החדר נעול: אף אחד חדש לא יכול להצטרף.${r.hostId === r.you ? ' <button class="link" data-act="lock" data-v="0" data-fid="unlock">פתיחת הנעילה</button>' : ''}</p>` : ''}
       </section>
       <section class="card" aria-label="שחקנים בחדר">
         <div class="sec-h"><h2>בחדר עכשיו (${r.players.length} מתוך ${r.max || 12})</h2><button class="link" data-act="avatar" data-fid="avatar">החלפת דמות</button></div>
@@ -612,7 +613,8 @@
     const host = r.hostId === r.you;
     openSheet(`שחקנים בחדר (${r.players.length})`, `<ul class="plist rows">${r.players.map((p) => `<li>${ava(p)}<span class="pn">${esc(p.name)}${p.id === r.hostId ? ' <span class="tagc">מארח</span>' : ''}</span>
       ${p.id === r.you ? '<span class="tagc me">את/ה</span>' : `${host ? `<button class="btn gray tiny" data-act="kick" data-v="${esc(p.id)}" aria-label="הסרה של ${esc(p.name)} מהחדר">הסרה</button>` : ''}<button class="btn gray tiny" data-act="report" data-v="${esc(p.id)}" aria-label="דיווח על ${esc(p.name)}">דיווח</button>`}</li>`).join('')}</ul>
-      <p class="hint">דיווח נשלח אלינו עם קוד החדר ושני הכינויים. מארח החדר יכול להסיר שחקן.</p>`);
+      ${host ? `<button class="btn gray" data-act="lock" data-v="${r.settings.locked ? '0' : '1'}" data-fid="lock">${r.settings.locked ? '<span aria-hidden="true">🔓</span> פתיחת החדר למצטרפים חדשים' : '<span aria-hidden="true">🔒</span> נעילת החדר: בלי מצטרפים חדשים'}</button>` : ''}
+      <p class="hint">דיווח נשלח אלינו עם קוד החדר ושני הכינויים. מארח החדר יכול להסיר שחקן. הסרה גם נועלת את החדר, כדי שמי שהוסר לא יחזור עם הקוד.</p>`);
   }
   function sheetAvatar() {
     const r = S.room; if (!r) return;
@@ -719,7 +721,8 @@
     players: sheetPlayers,
     avatar: sheetAvatar,
     'pick-avatar': (v) => { closeSheet(); act('avatar', { avatar: AVATARS[Number(v)] }).catch(() => {}); },
-    kick: (v) => { closeSheet(); act('kick', { id: v }).then(() => toast('השחקן הוסר מהחדר')).catch(() => {}); },
+    kick: (v) => { closeSheet(); act('kick', { id: v }).then(() => toast('השחקן הוסר, והחדר ננעל למצטרפים חדשים')).catch(() => {}); },
+    lock: (v) => { closeSheet(); act('lock', { on: v === '1' }).then(() => toast(v === '1' ? 'החדר ננעל: אף אחד חדש לא מצטרף' : 'החדר נפתח למצטרפים חדשים')).catch(() => {}); },
     report: (v) => { closeSheet(); act('report', { id: v }).then(() => toast('הדיווח התקבל, תודה')).catch(() => {}); },
     wa: () => window.open(`https://wa.me/?text=${encodeURIComponent(roomText())}`, '_blank', 'noopener'),
     'share-room': () => share(SITE, roomText().replace(/\n[^\n]*$/, ''), roomUrl()),

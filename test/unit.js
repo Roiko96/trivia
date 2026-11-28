@@ -109,6 +109,29 @@ t('בחירת שאלות: רמה קלה מחזירה רק קלות, ומשחקי
   assert.strictEqual(again.reset, true); assert.strictEqual(again.list.length, 10);
 });
 
+t('דירוג קושי מדוד: זז רק עם מספיק תשובות, לכל היותר רמה אחת, ולא משנה את המאגר המקורי', () => {
+  const pick = (d) => BANK.find((q) => q.d === d && !q.img);
+  const e = pick(1), m = pick(2), h = pick(3), m2 = BANK.filter((q) => q.d === 2)[5], e2 = BANK.filter((q) => q.d === 1)[7];
+  const stats = {
+    [e.id]: { n: 100, ok: 20 }, // קלה שרק 20% ענו עליה נכון: עולה רמה אחת בלבד, לבינונית
+    [m.id]: { n: 100, ok: 95 }, // בינונית שכמעט כולם יודעים: יורדת לקלה
+    [h.id]: { n: 100, ok: 60 }, // קשה ש-60% יודעים: יורדת לבינונית
+    [m2.id]: { n: 39, ok: 0 }, // פחות מדי תשובות: לא זזה
+    [e2.id]: { n: 100, ok: 90 }, // המדידה מסכימה עם הדירוג: לא זזה
+    nope: { n: 500, ok: 1 }, // שאלה שלא קיימת: מתעלמים
+  };
+  const { bank, changed } = E.calibrate(BANK, stats, 40);
+  const d = (q) => bank.find((x) => x.id === q.id).d;
+  assert.strictEqual(changed, 3);
+  assert.deepStrictEqual([d(e), d(m), d(h), d(m2), d(e2)], [2, 1, 2, 2, 1]);
+  assert.deepStrictEqual([e.d, m.d, h.d], [1, 2, 3], 'המאגר המקורי לא השתנה');
+  assert.strictEqual(bank.length, BANK.length);
+  assert.strictEqual(bank.find((x) => x.id === e2.id), e2, 'שאלה שלא זזה נשארת אותו אובייקט');
+  assert.strictEqual(E.calibrate(BANK, {}, 40).changed, 0);
+  assert.strictEqual(E.calibrate(BANK, null, 40).changed, 0);
+  assert.strictEqual(E.calibrate(BANK, { [e.id]: { n: 100, ok: 500 } }, 40).changed, 0, 'נתון לא הגיוני לא משפיע');
+});
+
 t('תארים: תואר אחד לכל שחקן לכל היותר, והמושלם מקבל "בלי טעות אחת"', () => {
   const mk = (id, o) => Object.assign({ id, name: id, score: 0, streak: 0, best: 0, ok: 0, wrong: 0, miss: 0, tsum: 0 }, o);
   const ps = [mk('a', { ok: 10, best: 10, tsum: 30000, score: 9000 }), mk('b', { ok: 6, best: 4, wrong: 4, tsum: 60000 }), mk('c', { ok: 1, wrong: 7, miss: 2, tsum: 9000 }), mk('d', { miss: 10 })];
@@ -152,10 +175,10 @@ t(`מאגר: ${BANK.length} שאלות תקינות`, () => {
 });
 
 t('חבילות שאלות: כל חבילה מגישה רק את הנושאים שלה, וחבילה קטנה מדי מושלמת מהתערובת בלי חזרות', () => {
-  assert.deepStrictEqual(E.PACK_KEYS, ['all', 'hag', 'party', 'il', 'life']);
-  for (const pack of ['hag', 'party', 'il', 'life']) {
+  assert.deepStrictEqual(E.PACK_KEYS, ['all', 'hag', 'party', 'il', 'life', 'hanuka']);
+  for (const pack of ['hag', 'party', 'il', 'life', 'hanuka']) {
     const size = BANK.filter((q) => E.inPack(q, pack)).length;
-    assert.ok(size >= 40, `חבילה ${pack}: רק ${size} שאלות`);
+    assert.ok(size >= (pack === 'hanuka' ? 30 : 40), `חבילה ${pack}: רק ${size} שאלות`);
     const got = E.pickQuestions(BANK, { count: 20, level: 'mix', pack, used: [] }, rnd).list;
     assert.strictEqual(got.length, 20);
     assert.ok(got.every((q) => E.inPack(q, pack)), 'שאלה מחוץ לחבילה ' + pack);

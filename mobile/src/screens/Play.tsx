@@ -85,6 +85,12 @@ function Lobby({ r, act, onLeave, openPlayers, openAvatar, openQr }: { r: GameSt
             <View style={s.grow}><Button testID="share" small kind="ghost" title="📲 שיתוף" onPress={() => { Share.share({ message: text }).catch(() => {}); }} /></View>
             <View style={s.qrBtn}><Button testID="qr-open" small kind="ghost" title="▦ QR" label="קוד QR להצטרפות" onPress={openQr} /></View>
           </View>
+          {st.locked ? (
+            <View testID="locknote" style={s.lockNote} accessibilityLiveRegion="polite">
+              <Txt style={s.lockTxt}>🔒 החדר נעול: אף אחד חדש לא יכול להצטרף.</Txt>
+              {host ? <Press testID="unlock" role="link" onPress={() => { act('lock', { on: false }); }} label="פתיחת הנעילה"><Txt style={s.link}>פתיחת הנעילה</Txt></Press> : null}
+            </View>
+          ) : null}
         </Card>
         <Card label="שחקנים בחדר">
           <View style={s.secH}>
@@ -466,14 +472,20 @@ export default function Play(p: Props) {
               <Txt style={s.pn} numberOfLines={1}>{x.name}{x.id === r.hostId ? ' · מארח' : ''}</Txt>
               {x.id === r.you ? <View style={[s.tag, s.tagMe]}><Txt style={s.tagTxt}>את/ה</Txt></View> : (
                 <>
-                  {host ? <Press testID="kick" onPress={() => done('kick', x.id, 'השחקן הוסר מהחדר')} label={`הסרה של ${x.name} מהחדר`} style={s.tiny}><Txt style={s.tinyTxt}>הסרה</Txt></Press> : null}
+                  {host ? <Press testID="kick" onPress={() => done('kick', x.id, 'השחקן הוסר, והחדר ננעל למצטרפים חדשים')} label={`הסרה של ${x.name} מהחדר`} style={s.tiny}><Txt style={s.tinyTxt}>הסרה</Txt></Press> : null}
                   <Press testID="report" onPress={() => done('report', x.id, 'הדיווח התקבל, תודה')} label={`דיווח על ${x.name}`} style={s.tiny}><Txt style={s.tinyTxt}>דיווח</Txt></Press>
                 </>
               )}
             </View>
           ))}
         </ScrollView>
-        <Txt style={s.sheetP}>דיווח נשלח אלינו עם קוד החדר ושני הכינויים. מארח החדר יכול להסיר שחקן.</Txt>
+        <Txt style={s.sheetP}>דיווח נשלח אלינו עם קוד החדר ושני הכינויים. מארח החדר יכול להסיר שחקן, ואז החדר ננעל למצטרפים חדשים.</Txt>
+        {host && !r.local ? (
+          <>
+            <Button testID="lock" kind="ghost" title={r.settings.locked ? '🔓 פתיחת החדר למצטרפים חדשים' : '🔒 נעילת החדר: בלי מצטרפים חדשים'} onPress={() => { const on = !r.settings.locked; setSheet(null); const q = act('lock', { on }); if (q && typeof q.then === 'function') q.then((err) => { if (!err) say(on ? 'החדר ננעל: אף אחד חדש לא מצטרף' : 'החדר נפתח למצטרפים חדשים'); }); }} />
+            <View style={s.gap} />
+          </>
+        ) : null}
         <Button kind="ghost" title="סגירה" onPress={() => setSheet(null)} />
       </Sheet>
 
@@ -507,6 +519,8 @@ const s = StyleSheet.create({
   waBtn: { flex: 1.35 },
   qrUrl: { textAlign: 'center', marginTop: 12, writingDirection: 'ltr' },
   gap: { height: 10 },
+  lockNote: { alignItems: 'center', marginTop: 4 },
+  lockTxt: { fontSize: 14, color: C.mute, textAlign: 'center', lineHeight: 20 },
   b: { fontWeight: '800' },
   center: { alignItems: 'center' },
   dimmed: { opacity: 0.45 },

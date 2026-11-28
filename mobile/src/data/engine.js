@@ -15,10 +15,11 @@
   // חבילות שאלות לפי אירוע. "all" היא התערובת הרגילה. חבילה מוגדרת לפי נושאים, ואפשר להוסיף לה שאלות בודדות.
   const PACKS = {
     all: null,
-    hag: { tags: ['hag'], ids: ['il21', 'il34', 'il35', 'il54', 'il58', 'il59', 'il70', 'il72', 'il73', 'il74', 'fd15', 'fd23'] },
+    hag: { tags: ['hag'], ids: ['il21', 'il34', 'il35', 'il54', 'il58', 'il59', 'il70', 'il72', 'il73', 'il74', 'fd15', 'fd23', 'hnk01', 'hnk02', 'hnk03', 'hnk05', 'hnk09', 'hnk12', 'hnk16', 'hnk19'] },
     party: { tags: ['fun', 'log', 'fd', 'mu', 'tv'], ids: [] },
     il: { tags: ['il', 'heb', 'hag'], ids: [] },
     life: { tags: ['life'], ids: [] },
+    hanuka: { tags: ['hnk'], ids: ['il21', 'fd15', 'hag02', 'hag06', 'hag07', 'hag17', 'hag18', 'hag25', 'hag30'] },
   };
   const PACK_KEYS = Object.keys(PACKS);
   function inPack(q, pack) { const p = PACKS[pack]; return !p || p.tags.indexOf(q.t) >= 0 || p.ids.indexOf(q.id) >= 0; }
@@ -94,6 +95,24 @@
     return { list: out, reset };
   }
 
+  // דירוג קושי לפי תשובות אמיתיות. stats: { id: { n, ok } } מהשרת. שאלה שנענתה לפחות min פעמים מקבלת קושי מדוד:
+  // 80% ומעלה ענו נכון -> קלה (1), 50% עד 80% -> בינונית (2), פחות מ-50% -> קשה (3). זזים לכל היותר רמה אחת מהדירוג הכתוב,
+  // כדי שמדידה חריגה לא תהפוך שאלה. מחזיר מאגר חדש (השאלות שלא השתנו נשארות אותו אובייקט) וכמה שאלות זזו.
+  function calibrate(bank, stats, min) {
+    let changed = 0;
+    const out = bank.map((q) => {
+      const s = stats && stats[q.id];
+      if (!s || !(s.n >= min) || !(s.ok >= 0) || s.ok > s.n) return q;
+      const rate = s.ok / s.n;
+      const m = rate >= 0.8 ? 1 : rate >= 0.5 ? 2 : 3;
+      const d = Math.max(q.d - 1, Math.min(q.d + 1, m));
+      if (d === q.d) return q;
+      changed++;
+      return Object.assign({}, q, { d });
+    });
+    return { bank: out, changed };
+  }
+
   // מעדכן את הנתונים של שחקן אחרי שאלה. ans: { c, ms } או null אם לא ענה. מחזיר מה קרה.
   function applyAnswer(p, ans, correct, durMs) {
     if (!ans) { p.miss = (p.miss || 0) + 1; p.streak = 0; return { c: null, ok: false, gain: 0, bonus: 0, streak: 0 }; }
@@ -140,5 +159,5 @@
     return out;
   }
 
-  return { BASE, SPEED, STREAK_FROM, STREAK_BONUS, COUNTS, SECS, LEVELS, PACKS, PACK_KEYS, inPack, scoreFor, streakBonus, shuffle, numericOrder, prepare, pickQuestions, applyAnswer, resetStats, ranked, titles };
+  return { BASE, SPEED, STREAK_FROM, STREAK_BONUS, COUNTS, SECS, LEVELS, PACKS, PACK_KEYS, inPack, scoreFor, streakBonus, shuffle, numericOrder, prepare, pickQuestions, calibrate, applyAnswer, resetStats, ranked, titles };
 });

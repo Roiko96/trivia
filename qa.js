@@ -46,6 +46,12 @@ function listen(code, token) {
     await Promise.all(L.map((l) => l.until((s) => s.players.filter((p) => p.online).length === 3, 8000, 'שלושה מחוברים')));
     check(true, 'שלושה שחקנים מחוברים בלייב');
     check((await post('/api/act', { code, token: T[0], type: 'settings', count: 5, secs: 10, level: 'hard', pack: 'life' })).status === 200, 'רמה קשה וחבילת "על החיים" מתקבלות');
+    // נעילת חדר: המארח נועל, מי שחדש לא נכנס, ואחרי פתיחת הנעילה החדר חוזר לקבל מצטרפים
+    const T9 = `qa-trivia-8-${stamp}`;
+    const lockOn = await post('/api/act', { code, token: T[0], type: 'lock', on: true });
+    const blocked = await post('/api/join', { code, name: 'בדיקה8', token: T9 });
+    const lockOff = await post('/api/act', { code, token: T[0], type: 'lock', on: false });
+    check(lockOn.status === 200 && blocked.status === 403 && lockOff.status === 200 && (await post('/api/act', { code, token: T[1], type: 'lock', on: true })).status === 400, 'נעילת חדר: רק המארח נועל, ומי שחדש לא נכנס לחדר נעול');
     check((await post('/api/act', { code, token: T[1], type: 'start' })).status === 400, 'רק המארח מתחיל משחק');
     await post('/api/act', { code, token: T[0], type: 'start' });
     let leak = false, sum = 0, scored = true, explained = true, hardOk = true;
@@ -56,7 +62,8 @@ function listen(code, token) {
       const src = BY_TEXT.get(keyOf(s.q.text, s.q.img));
       const right = src ? s.q.opts.indexOf(src.a[0]) : -1;
       if (right < 0) throw new Error('שאלה שלא מהמאגר');
-      if (!(src.d >= 2 && src.t === 'life')) hardOk = false;
+      // דירוג מדוד (h.cal > 0) יכול להעלות שאלה שנכתבה כקלה בדרגה אחת, ואז היא מותרת ברמה הקשה
+      if (!((src.d >= 2 || h.cal > 0) && src.t === 'life')) hardOk = false;
       await sleep(Math.max(0, s.q.startsAt - s.ts) + 60);
       await post('/api/act', { code, token: T[0], type: 'answer', choice: right });
       await post('/api/act', { code, token: T[1], type: 'answer', choice: (right + 1) % 4 });
@@ -85,6 +92,7 @@ function listen(code, token) {
   if (code) { const gone = await post('/api/join', { code, name: 'בדיקה9', token: `qa-trivia-9-${stamp}` }).catch(() => ({ status: 0 })); check(gone.status === 404, 'חדר הבדיקה נמחק'); }
   const d = await fetch(B + '/api/daily', { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => ({}));
   check(d.opts && d.opts.length === 4 && BY_TEXT.has(d.text) && BY_TEXT.get(d.text).d === 2, 'שאלת היום מוגשת, ברמה בינונית');
+  check(typeof d.promo === 'boolean', `מתג הכרטיס "עוד משחק מאיתנו" לאפליקציה מוגש (${d.promo ? 'דולק' : 'כבוי'})`);
   console.log(`QA trivia: ${fail ? 'FAIL' : 'PASS'} ${pass}/${pass + fail}`);
   process.exit(fail ? 1 : 0);
 })();

@@ -321,3 +321,7 @@ button.dopt:active { transform: scale(.97); }
 .promo-t b { font-size: 17px; }
 .promo-t span { font-size: 14px; color: var(--label2); }
 .promo-go { flex: none; font-size: 26px; color: var(--label2); line-height: 1; }
+
+/* ---------- חדר נעול ---------- */
+.locknote { margin: 12px 0 0; font-size: 15px; text-align: center; color: var(--label2); }
+.locknote .link { display: inline; font-size: 15px; }

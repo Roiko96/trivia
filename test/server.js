@@ -163,7 +163,22 @@ async function fullGame() {
   assert.strictEqual((await actAs(code, T[0], 'kick', { id: L[3].state.you })).status, 200);
   await L[3].until((x) => x.gone && x.gone.reason === 'removed', 3000, 'מוסר מקבל הודעה');
   await L[0].until((x) => x.state.players.length === 3);
-  ok('תגובות עם שם המגיב, דיווח על שחקן נרשם, והמארח מסיר שחקן');
+  // הסרה נועלת את החדר: מי שהוסר (או כל אחד חדש) לא נכנס, מי שבפנים חוזר כרגיל, והמארח פותח ונועל
+  await L[0].until((x) => x.state.settings.locked === true, 3000, 'החדר ננעל אחרי הסרה');
+  const back = await post('/api/join', { code, name: 'חוזר', token: 'tok-back-' + 'x'.repeat(16) });
+  assert.strictEqual(back.status, 403); assert.ok(/נעול/.test(back.body.error));
+  assert.strictEqual((await post('/api/join', { code, name: 'שחקן1', token: T[1] })).status, 200, 'מי שכבר בחדר חוזר גם כשהוא נעול');
+  assert.strictEqual((await actAs(code, T[1], 'lock', { on: false })).status, 400, 'רק המארח פותח');
+  assert.strictEqual((await actAs(code, T[0], 'lock', { on: false })).status, 200);
+  await L[0].until((x) => x.state.settings.locked === false);
+  const back2 = await post('/api/join', { code, name: 'חוזר', token: 'tok-back-' + 'x'.repeat(16) });
+  assert.strictEqual(back2.status, 200);
+  assert.strictEqual((await actAs(code, 'tok-back-' + 'x'.repeat(16), 'leave')).status, 200);
+  assert.strictEqual((await actAs(code, T[0], 'lock', { on: true })).status, 200);
+  assert.strictEqual((await post('/api/join', { code, name: 'עוד', token: 'tok-more-' + 'x'.repeat(16) })).status, 403);
+  assert.strictEqual((await actAs(code, T[0], 'lock', { on: false })).status, 200);
+  await L[0].until((x) => x.state.settings.locked === false && x.state.players.length === 3);
+  ok('תגובות עם שם המגיב, דיווח על שחקן נרשם, המארח מסיר שחקן, והחדר ננעל ונפתח');
 
   // משחק נוסף באותו חדר: שאלות חדשות, ניקוד מתאפס
   const firstIds = new Set();
@@ -326,6 +341,12 @@ async function edges() {
   assert.deepStrictEqual(d1, d2);
   assert.strictEqual(d1.opts[d1.correct], BY_TEXT.get(d1.text).a[0]);
   assert.strictEqual(BY_TEXT.get(d1.text).d, 2, 'שאלת היום ברמה בינונית');
+  // הכרטיס "עוד משחק מאיתנו" באפליקציה נדלק ונכבה מהשרת, בלי הפעלה מחדש ובלי גרסה חדשה
+  assert.strictEqual(d1.promo, true);
+  fs.writeFileSync(path.join(DATA, 'promo-off'), '');
+  assert.strictEqual((await fetch(B + '/api/daily').then((r) => r.json())).promo, false);
+  fs.rmSync(path.join(DATA, 'promo-off'));
+  assert.strictEqual((await fetch(B + '/api/daily').then((r) => r.json())).promo, true);
   ok('שאלת היום: אותה שאלה לכולם, עם תשובה נכונה מסומנת');
 }
 
@@ -393,6 +414,46 @@ async function loadGuard() {
   ok('וסת עומס: מעל התקרה חיבורים חדשים מחכים, מי שמשחק לא מושפע, וכשמתפנה מקום נכנסים');
 }
 
+async function measured() {
+  // דירוג קושי מדוד: שאלות "קלות" שרוב האנשים טועים בהן עולות דרגה ויוצאות מרמת "קל"
+  await kill();
+  const d1 = BANK.filter((q) => q.d === 1);
+  const keep = new Set(d1.slice(0, 70).map((q) => q.id));
+  const st = {};
+  d1.forEach((q) => { if (!keep.has(q.id)) st[q.id] = { n: 50, ok: 5, miss: 0, pick: [5, 45, 0, 0] }; });
+  st[d1[0].id] = { n: 39, ok: 0, miss: 0, pick: [0, 39, 0, 0] }; // פחות מדי תשובות: לא נוגעים
+  fs.writeFileSync(path.join(DATA, 'stats.json'), JSON.stringify(st));
+  await boot({ CAL_MIN: '40' });
+  const h = await fetch(B + '/api/health').then((r) => r.json());
+  assert.strictEqual(h.cal, d1.length - 70, 'כמה דירוגים תוקנו: ' + h.cal);
+  const T = [tok('m1'), tok('m2')];
+  const c = await post('/api/create', { name: 'א', token: T[0] });
+  await post('/api/join', { code: c.body.code, name: 'ב', token: T[1] });
+  const L = listen(c.body.code, T[0]);
+  await L.until((x) => x.state);
+  assert.strictEqual((await actAs(c.body.code, T[0], 'settings', { level: 'easy', count: 5 })).status, 200);
+  await actAs(c.body.code, T[0], 'start');
+  for (let i = 0; i < 5; i++) {
+    await L.until((x) => x.state.phase === 'ask' && x.state.n === i);
+    const src = BY_TEXT.get(keyOf(L.state.q.text, L.state.q.img));
+    assert.ok(src && keep.has(src.id), 'ברמת קל הופיעה שאלה שנמדדה כקשה: ' + L.state.q.text);
+    await new Promise((r) => setTimeout(r, Math.max(0, L.state.q.startsAt - Date.now()) + 40));
+    for (const t of T) await actAs(c.body.code, t, 'answer', { choice: 0 });
+    await L.until((x) => x.state.phase === 'reveal' && x.state.n === i, 15000);
+    await actAs(c.body.code, T[0], 'next');
+  }
+  await L.until((x) => x.state.phase === 'end');
+  L.close();
+  // אם המדידה משאירה פחות מדי שאלות קלות, חוזרים לדירוג הכתוב
+  await kill();
+  const all = {};
+  d1.forEach((q) => { all[q.id] = { n: 50, ok: 5, miss: 0, pick: [5, 45, 0, 0] }; });
+  fs.writeFileSync(path.join(DATA, 'stats.json'), JSON.stringify(all));
+  await boot({ CAL_MIN: '40' });
+  assert.strictEqual((await fetch(B + '/api/health').then((r) => r.json())).cal, 0);
+  ok('דירוג קושי מדוד: שאלה שרוב העונים טעו בה יוצאת מרמת קל, ויש חזרה בטוחה לדירוג הכתוב');
+}
+
 (async () => {
   try {
     await boot();
@@ -401,6 +462,7 @@ async function loadGuard() {
     await timeoutAndRestart();
     await packsAndPictures();
     await loadGuard();
+    await measured();
     console.log(`server: ${n} בדיקות עברו`);
   } catch (e) {
     console.error('X ' + (e && e.stack || e));

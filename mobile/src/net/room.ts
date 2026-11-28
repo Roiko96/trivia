@@ -9,7 +9,7 @@ export const SITE = 'https://trivia.roikodev.com';
 export const NAME = 'טריוויה - אונליין';
 
 export type Player = { id: string; name: string; avatar: string; color: string; score: number; streak: number; ok: number; online: boolean; best?: number; wrong?: number; miss?: number; tsum?: number };
-export type Settings = { count: number; secs: number; level: Level; pack?: Pack };
+export type Settings = { count: number; secs: number; level: Level; pack?: Pack; locked?: boolean };
 export type Question = { text: string; opts: string[]; img?: QImg | null; startsAt: number; endsAt: number; answered: string[]; mine: number | null };
 export type Reveal = { n: number; id: string; correct: number; x: string; counts: number[]; results: Record<string, Result>; joke: string | null; jk: 'joke' | 'fact' | null; nextAt: number; lastQ: boolean };
 export type Final = { asked: number; titles: Title[]; best?: number; record?: boolean };

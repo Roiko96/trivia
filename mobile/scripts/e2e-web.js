@@ -95,6 +95,8 @@ function startProxy() {
     await id(a, 'daily0').waitFor();
     assert.ok(BY_TEXT.has(keyOf(await txt(a, 'daily-q'))), 'שאלת היום מהמאגר');
     await id(a, 'daily0').scrollIntoViewIfNeeded();
+    await id(a, 'promo-tod').waitFor();
+    assert.ok((await txt(a, 'promo-tod')).includes('אמת או חובה'), 'כרטיס המשחק השני');
     await shot(a, 'app-12-daily');
     await id(a, 'daily0').click();
     await id(a, 'daily-right').waitFor();
@@ -227,6 +229,18 @@ function startProxy() {
     await a.getByTestId('kick').last().waitFor();
     await a.getByLabel('הסרה של דן מהחדר').click();
     await b.waitForFunction(() => /הוסרת מהחדר|המקום שלך/.test(document.querySelector('[data-testid="note"]')?.textContent || ''), null, { timeout: 10000 });
+    // אחרי הסרה החדר ננעל: מי שהוסר לא חוזר, והמארח יכול לפתוח את הנעילה ולנעול שוב
+    await id(a, 'locknote').waitFor();
+    await shot(a, 'app-15-locked');
+    await id(b, 'code').fill(code);
+    await id(b, 'join').click();
+    await b.waitForFunction(() => /החדר נעול/.test(document.querySelector('[data-testid="note"]')?.textContent || ''), null, { timeout: 10000 });
+    await id(a, 'unlock').click();
+    await id(a, 'locknote').waitFor({ state: 'detached' });
+    await id(a, 'players').click();
+    await id(a, 'lock').click();
+    await id(a, 'locknote').waitFor();
+    await a.waitForFunction(() => /החדר ננעל/.test(document.querySelector('[data-testid="toast"]')?.textContent || ''));
     await id(a, 'leave').click();
     await id(a, 'leave-yes').waitFor();
     await id(a, 'leave-no').click();
@@ -235,7 +249,7 @@ function startProxy() {
     await id(a, 'leave-yes').click();
     await id(a, 'create').waitFor();
     assert.strictEqual(await a.getByTestId('room-resume').count(), 0);
-    ok('המארח מסיר שחקן והוא מקבל הודעה בבית, ויציאה מהחדר שואלת קודם');
+    ok('המארח מסיר שחקן והוא מקבל הודעה בבית, החדר ננעל ונפתח, ויציאה מהחדר שואלת קודם');
 
     // ---------- משחק יחיד ----------
     await id(a, 'solo').click();

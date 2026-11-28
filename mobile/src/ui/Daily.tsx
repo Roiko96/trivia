@@ -8,11 +8,12 @@ import { play } from '../sound';
 import { C, R } from '../theme';
 import { Card, Press, Txt } from './base';
 
-type DailyQ = { date: string; text: string; opts: string[]; correct: number; x: string };
+type DailyQ = { date: string; text: string; opts: string[]; correct: number; x: string; promo?: boolean };
 type Saved = { date: string; pick: number; ok: boolean; streak: number };
 const KEY = 'trivia.daily.v1';
 
-export function Daily() {
+// onPromo: השרת מודיע אם להציג את הכרטיס "עוד משחק מאיתנו" (אפשר לכבות אותו בשרת, בלי גרסה חדשה)
+export function Daily({ onPromo }: { onPromo?: (on: boolean) => void }) {
   const [q, setQ] = useState<DailyQ | null>(null);
   const [st, setSt] = useState<Saved | null>(null);
   useEffect(() => {
@@ -22,7 +23,7 @@ export function Daily() {
     const timer = setTimeout(() => ctl.abort(), 8000);
     fetch(BASE + '/api/daily', { signal: ctl.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: DailyQ | null) => { if (alive && d && typeof d.date === 'string' && Array.isArray(d.opts) && d.opts.length === 4) setQ(d); })
+      .then((d: DailyQ | null) => { if (alive && d && typeof d.date === 'string' && Array.isArray(d.opts) && d.opts.length === 4) { setQ(d); if (onPromo) onPromo(d.promo === true); } })
       .catch(() => { /* בלי אינטרנט אין שאלת היום */ })
       .finally(() => clearTimeout(timer));
     return () => { alive = false; ctl.abort(); clearTimeout(timer); };

@@ -35,7 +35,7 @@ async function phone(browser, name, opt) {
   const ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'he-IL', hasTouch: true, isMobile: true }, opt || {}));
   const page = await ctx.newPage();
   // 400 הוא תשובה צפויה לפעולה שנדחתה (כינוי פוגעני, למשל) ונבדק דרך ההודעה שעל המסך
-  page.on('console', (m) => { if (m.type() === 'error' && !/status of 400/.test(m.text()) && !(name === 'offline' && /ERR_INTERNET_DISCONNECTED|Failed to fetch/.test(m.text()))) errors.push(`[${name}] ${m.text()}`); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/status of 400/.test(m.text()) && !(name === 'locked' && /status of 403/.test(m.text())) && !(name === 'offline' && /ERR_INTERNET_DISCONNECTED|Failed to fetch/.test(m.text()))) errors.push(`[${name}] ${m.text()}`); });
   page.on('pageerror', (e) => errors.push(`[${name}] ${e.message}`));
   page.who = name;
   return page;
@@ -150,13 +150,45 @@ async function answerWhenOpen(page, how) {
     await shot(host, '07-players');
     await host.locator('[data-act="report"]').first().click();
     await host.waitForFunction(() => /הדיווח התקבל/.test(document.querySelector('#toast').textContent));
+    // נעילת החדר: המארח נועל, כולם רואים, מי שחדש לא נכנס, ומי שכבר בפנים נשאר
+    if (!(await host.locator('[data-fid="lock"]').isVisible())) await host.click('[data-act="players"]');
+    await host.click('[data-fid="lock"]');
+    await host.waitForSelector('.locknote [data-fid="unlock"]');
+    await p2.waitForSelector('.locknote');
+    assert.strictEqual(await p2.locator('[data-fid="unlock"]').count(), 0, 'רק המארח פותח נעילה');
+    assert.strictEqual(await axe(host, 'לובי נעול'), 0, 'לובי נעול: ' + axeIssues.join('\n'));
+    assert.strictEqual(await axe(p2, 'לובי נעול אורח (כהה)'), 0, 'לובי נעול אורח: ' + axeIssues.join('\n'));
+    await shot(host, '07b-locked');
+    const p4 = await phone(browser, 'locked');
+    await p4.goto(B + '/');
+    await p4.fill('#name', 'דנה');
+    await p4.fill('#code', code);
+    await p4.keyboard.press('Enter');
+    await p4.waitForFunction(() => /החדר נעול/.test(document.body.textContent));
+    assert.strictEqual(await p4.locator('.waitcard').count(), 0);
+    await p2.reload();
+    await p2.waitForSelector('.waitcard');
+    await host.click('[data-fid="unlock"]');
+    await host.waitForFunction(() => !document.querySelector('.locknote'));
+    await p2.waitForFunction(() => !document.querySelector('.locknote'));
+    await p4.keyboard.press('Enter');
+    await p4.waitForSelector('.waitcard').catch(async () => { await p4.click('[data-act="join"]'); await p4.waitForSelector('.waitcard'); });
+    await host.waitForFunction(() => document.querySelectorAll('.plist li').length === 4);
+    await host.click('[data-act="players"]');
+    await host.waitForSelector('.plist.rows');
+    await host.locator('[data-act="kick"]').last().click();
+    await host.waitForSelector('.locknote');
+    await host.waitForFunction(() => document.querySelectorAll('.plist li').length === 3);
+    await host.click('[data-fid="unlock"]');
+    await host.waitForFunction(() => !document.querySelector('.locknote'));
+    await p4.context().close();
     // הגדרות: המיקוד נשאר על הכפתור אחרי עדכון מהשרת
     await host.focus('[data-fid="set-count-5"]');
     await host.keyboard.press('Enter');
     await host.waitForSelector('[data-fid="set-count-5"].on');
     assert.strictEqual(await host.evaluate(() => document.activeElement.dataset.fid), 'set-count-5', 'המיקוד נשמר אחרי עדכון');
     await p2.waitForFunction(() => /5 שאלות/.test(document.querySelector('.waitcard').textContent));
-    ok('חדר: פתיחה, כניסה מקישור ומקוד, שלושה שחקנים בלייב, QR, דמויות, דיווח, הגדרות מתעדכנות אצל כולם');
+    ok('חדר: פתיחה, כניסה מקישור ומקוד, שלושה שחקנים בלייב, QR, דמויות, דיווח, נעילת חדר, הגדרות מתעדכנות אצל כולם');
 
     // ---------- משחק ----------
     await host.click('[data-act="start"]');
