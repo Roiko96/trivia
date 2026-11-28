@@ -44,7 +44,7 @@ function Top({ mid, end, onLeave }: { mid: string; end?: React.ReactNode; onLeav
     <View style={s.top}>
       <Press testID="leave" onPress={onLeave} label="יציאה מהמשחק" style={s.tbtn}><Txt style={s.tbtnTxt} allowFontScaling={false}>✕</Txt></Press>
       <Press testID="mute" onPress={toggle} label={sound ? 'צלילים פועלים. לחיצה משתיקה' : 'צלילים מושתקים. לחיצה מפעילה'} style={s.tbtn}><Txt style={s.tbtnTxt} allowFontScaling={false}>{sound ? '🔊' : '🔇'}</Txt></Press>
-      <Txt style={s.topMid} numberOfLines={1}>{mid}</Txt>
+      <Txt style={s.topMid} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{mid}</Txt>
       <View style={s.topEnd}>{end}</View>
     </View>
   );
@@ -81,7 +81,7 @@ function Lobby({ r, act, onLeave, openPlayers, openAvatar, openQr }: { r: GameSt
           <Txt testID="room-code" style={s.code} accessibilityLabel={r.code.split('').join(' ')} allowFontScaling={false} selectable>{r.code}</Txt>
           <Txt style={s.hint}>שולחים את הקישור, וכל מי שנכנס משחק בלייב. מהאפליקציה או מהדפדפן.</Txt>
           <View style={s.row}>
-            <View style={s.grow}><Button testID="wa" small title="💬 וואטסאפ" colors={[C.wa, C.wa]} onPress={() => { Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() => {}); }} /></View>
+            <View style={s.waBtn}><Button testID="wa" small title="💬 וואטסאפ" colors={[C.wa, C.wa]} onPress={() => { Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() => {}); }} /></View>
             <View style={s.grow}><Button testID="share" small kind="ghost" title="📲 שיתוף" onPress={() => { Share.share({ message: text }).catch(() => {}); }} /></View>
             <View style={s.qrBtn}><Button testID="qr-open" small kind="ghost" title="▦ QR" label="קוד QR להצטרפות" onPress={openQr} /></View>
           </View>
@@ -503,20 +503,21 @@ export default function Play(p: Props) {
 
 const s = StyleSheet.create({
   grow: { flex: 1 },
-  qrBtn: { width: 76 },
+  qrBtn: { width: 70 },
+  waBtn: { flex: 1.35 },
   qrUrl: { textAlign: 'center', marginTop: 12, writingDirection: 'ltr' },
   gap: { height: 10 },
   b: { fontWeight: '800' },
   center: { alignItems: 'center' },
   dimmed: { opacity: 0.45 },
   body: { paddingHorizontal: PAD, paddingBottom: 24, width: '100%', maxWidth: 560, alignSelf: 'center' },
-  top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: PAD, paddingVertical: 8, gap: 10, width: '100%', maxWidth: 560, alignSelf: 'center' },
+  top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: PAD, paddingVertical: 8, gap: 8, width: '100%', maxWidth: 560, alignSelf: 'center' },
   tbtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.card2, alignItems: 'center', justifyContent: 'center' },
   tbtnTxt: { fontSize: 18, fontWeight: '700' },
   tbtnWide: { minWidth: 64, height: 44, borderRadius: 22, backgroundColor: C.card2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   tbtnWideTxt: { fontSize: 16, fontWeight: '700' },
-  topMid: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700', color: C.mute },
-  topEnd: { minWidth: 98, alignItems: 'flex-end' },
+  topMid: { flex: 1, textAlign: 'center', fontSize: 15.5, fontWeight: '700', color: C.mute },
+  topEnd: { minWidth: 44, alignItems: 'flex-end' },
   chip: { minHeight: 34, paddingHorizontal: 12, borderRadius: R.pill, backgroundColor: C.brand[0], alignItems: 'center', justifyContent: 'center' },
   chipTxt: { fontSize: 15, fontWeight: '800' },
   turn: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'center', backgroundColor: C.card, borderRadius: R.pill, paddingVertical: 6, paddingHorizontal: 12, marginBottom: 10 },
