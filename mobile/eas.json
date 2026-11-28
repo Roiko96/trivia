@@ -18,7 +18,8 @@
         "appName": "טריוויה - אונליין",
         "language": "he",
         "sku": "com.roikodev.trivia",
-        "appleTeamId": "22UJU5D3F4"
+        "appleTeamId": "22UJU5D3F4",
+        "ascAppId": "6840268200"
       }
     }
   }

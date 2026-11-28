@@ -97,6 +97,11 @@
     ],
     "backgroundColor": "#05050B",
     "scheme": "trivia",
-    "owner": "roikodev"
+    "owner": "roikodev",
+    "extra": {
+      "eas": {
+        "projectId": "9cc59f0a-b7f8-490d-bcaa-c1c973def438"
+      }
+    }
   }
 }
