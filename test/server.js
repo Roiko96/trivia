@@ -179,7 +179,19 @@ async function fullGame() {
   assert.strictEqual((await actAs(code, T[0], 'stop')).status, 200);
   const e2 = await L[0].until((x) => x.state.phase === 'end');
   assert.strictEqual(e2.final.asked, 0);
-  ok('משחק נוסף באותו חדר: ניקוד מתאפס, רמה קלה, והמארח יכול לעצור באמצע');
+  // רמה קשה (מגרסה 8): בלי שאלות קלות. רמה שלא קיימת נדחית.
+  assert.strictEqual((await actAs(code, T[0], 'lobby')).status, 200);
+  await L[0].until((x) => x.state.phase === 'lobby');
+  assert.strictEqual((await actAs(code, T[0], 'settings', { level: 'nope' })).status, 400);
+  assert.strictEqual((await actAs(code, T[0], 'settings', { count: 5, level: 'hard', pack: 'life' })).status, 200);
+  await actAs(code, T[0], 'start');
+  const s3 = await L[0].until((x) => x.state.phase === 'ask' && x.state.settings.level === 'hard');
+  const q3 = BY_TEXT.get(keyOf(s3.q.text, s3.q.img));
+  assert.ok(q3.d >= 2, 'רמה קשה');
+  assert.strictEqual(q3.t, 'life', 'חבילת "על החיים"');
+  assert.strictEqual((await actAs(code, T[0], 'stop')).status, 200);
+  await L[0].until((x) => x.state.phase === 'end');
+  ok('משחק נוסף באותו חדר: ניקוד מתאפס, רמה קלה, רמה קשה עם חבילה, והמארח יכול לעצור באמצע');
 
   // יציאה: המארח יוצא, הבעלות עוברת, החדר נמחק כשמתרוקן
   await actAs(code, T[0], 'leave');
@@ -313,6 +325,7 @@ async function edges() {
   const d2 = await fetch(B + '/api/daily').then((r) => r.json());
   assert.deepStrictEqual(d1, d2);
   assert.strictEqual(d1.opts[d1.correct], BY_TEXT.get(d1.text).a[0]);
+  assert.strictEqual(BY_TEXT.get(d1.text).d, 2, 'שאלת היום ברמה בינונית');
   ok('שאלת היום: אותה שאלה לכולם, עם תשובה נכונה מסומנת');
 }
 

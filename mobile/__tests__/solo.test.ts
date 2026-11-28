@@ -164,7 +164,8 @@ test('הגדרות שמורות מנוקות: ערכים לא מוכרים חו�
   expect(cleanCfg(null)).toEqual({ names: [''], count: 10, secs: 15, level: 'mix', pack: 'all' });
   expect(cleanCfg({ pack: 'hag' }).pack).toBe('hag');
   expect(cleanCfg({ pack: 'nope' }).pack).toBe('all');
-  expect(cleanCfg({ names: [], count: 7, secs: 99, level: 'hard' })).toEqual({ names: [''], count: 10, secs: 15, level: 'mix', pack: 'all' });
+  expect(cleanCfg({ names: [], count: 7, secs: 99, level: 'nope' })).toEqual({ names: [''], count: 10, secs: 15, level: 'mix', pack: 'all' });
+  expect(cleanCfg({ level: 'hard', pack: 'life' })).toMatchObject({ level: 'hard', pack: 'life' });
   expect(cleanCfg({ names: ['a', 'b'], count: 20, secs: 0, level: 'easy', pack: 'all' })).toEqual({ names: ['a', 'b'], count: 10, secs: 0, level: 'easy', pack: 'all' });
   expect(cleanCfg({ names: new Array(9).fill('x'.repeat(40)) }).names).toHaveLength(6);
   expect(cleanCfg({ names: ['x'.repeat(40)] }).names[0]).toHaveLength(16);

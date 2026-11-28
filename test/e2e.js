@@ -420,7 +420,7 @@ async function answerWhenOpen(page, how) {
     const seen = [];
     await kb.waitForSelector('.daily .dopt');
     for (let i = 0; i < 20; i++) { await kb.keyboard.press('Tab'); const f = await kb.evaluate(() => { const a = document.activeElement; if (a === document.body) return ''; const st = getComputedStyle(a); return (a.dataset.fid || a.getAttribute('href') || a.className) + '|' + (st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2 ? 'ring' : 'no-ring'); }); if (f) seen.push(f); }
-    for (const want of ['#app', 'name', 'create', 'code', 'join', 'solo', 'howto', 'share-site', 'daily0', 'daily3', '/terms.html', '/privacy.html', '/accessibility.html']) assert.ok(seen.some((s) => s.startsWith(want + '|')), 'לא הגעתי במקלדת אל: ' + want + ' · ' + seen.join(', '));
+    for (const want of ['#app', 'name', 'create', 'code', 'join', 'solo', 'howto', 'share-site', 'daily0', 'daily3', 'promo-tod', '/terms.html', '/privacy.html', '/accessibility.html']) assert.ok(seen.some((s) => s.startsWith(want + '|')), 'לא הגעתי במקלדת אל: ' + want + ' · ' + seen.join(', '));
     assert.ok(seen.every((s) => s.endsWith('|ring')), 'כל מה שמקבל מיקוד מסומן: ' + seen.filter((s) => !s.endsWith('|ring')).join(', '));
     // הגדלה: 200% (מסך צר של 640) בלי גלילה אופקית
     await kb.setViewportSize({ width: 320, height: 640 });

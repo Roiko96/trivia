@@ -8,7 +8,7 @@ import { useSolo } from '../soloStore';
 import { C, PAD, R } from '../theme';
 import { Button, Card, Dock, Pills, Press, Screen, Txt } from '../ui/base';
 
-const LEVEL_OPTS: [Level, string][] = [['mix', 'מעורב'], ['easy', 'קל, למשפחה']];
+const LEVEL_OPTS: [Level, string][] = [['mix', 'מעורב'], ['hard', 'קשה'], ['easy', 'קל, למשפחה']];
 
 // הגדרות למשחק יחיד: לבד, או כמה שחקנים שמעבירים את הטלפון מיד ליד. עובד גם בלי אינטרנט.
 export default function SoloSetup({ navigation }: NativeStackScreenProps<Routes, 'SoloSetup'>) {

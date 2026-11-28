@@ -74,6 +74,26 @@ t('בחירת שאלות: בלי חזרות, בלי אותו נושא ברצף, 
   }
 });
 
+t('בחירת שאלות: רמה קשה בלי שאלות קלות, והתערובת קשה יותר מבעבר', () => {
+  let hardSum = 0, hardN = 0, mixSum = 0, mixN = 0, first = 0;
+  for (let g = 0; g < 200; g++) {
+    const hard = E.pickQuestions(BANK, { count: 10, level: 'hard', used: [] }, rnd).list;
+    assert.strictEqual(hard.length, 10);
+    assert.ok(hard.every((q) => q.d >= 2), 'ברמה הקשה אין שאלות קלות');
+    for (let i = 1; i < hard.length; i++) assert.notStrictEqual(hard[i].t, hard[i - 1].t, 'אותו נושא פעמיים ברצף');
+    hard.forEach((q) => { hardSum += q.d; hardN++; });
+    const mix = E.pickQuestions(BANK, { count: 10, level: 'mix', used: [] }, rnd).list;
+    mix.forEach((q) => { mixSum += q.d; mixN++; });
+    first += mix[0].d;
+  }
+  assert.ok(hardSum / hardN >= 2.6, 'רמה קשה: ממוצע קושי ' + (hardSum / hardN).toFixed(2));
+  assert.ok(mixSum / mixN >= 2.1 && mixSum / mixN < hardSum / hardN, 'תערובת: ממוצע קושי ' + (mixSum / mixN).toFixed(2));
+  assert.strictEqual(first, 200, 'השאלה הראשונה בתערובת היא שאלת חימום קלה');
+  // רמה קשה עם חבילה קטנה: משלימים רק משאלות לא קלות
+  assert.ok(E.pickQuestions(BANK, { count: 20, level: 'hard', pack: 'hag', used: [] }, rnd).list.every((q) => q.d >= 2));
+  assert.deepStrictEqual(E.LEVELS, ['mix', 'hard', 'easy']);
+});
+
 t('בחירת שאלות: רמה קלה מחזירה רק קלות, ומשחקים רצופים לא חוזרים על שאלות', () => {
   const easy = E.pickQuestions(BANK, { count: 20, level: 'easy', used: [] }, rnd).list;
   assert.ok(easy.every((q) => q.d === 1));
@@ -132,8 +152,8 @@ t(`מאגר: ${BANK.length} שאלות תקינות`, () => {
 });
 
 t('חבילות שאלות: כל חבילה מגישה רק את הנושאים שלה, וחבילה קטנה מדי מושלמת מהתערובת בלי חזרות', () => {
-  assert.deepStrictEqual(E.PACK_KEYS, ['all', 'hag', 'party', 'il']);
-  for (const pack of ['hag', 'party', 'il']) {
+  assert.deepStrictEqual(E.PACK_KEYS, ['all', 'hag', 'party', 'il', 'life']);
+  for (const pack of ['hag', 'party', 'il', 'life']) {
     const size = BANK.filter((q) => E.inPack(q, pack)).length;
     assert.ok(size >= 40, `חבילה ${pack}: רק ${size} שאלות`);
     const got = E.pickQuestions(BANK, { count: 20, level: 'mix', pack, used: [] }, rnd).list;

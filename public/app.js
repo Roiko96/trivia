@@ -26,8 +26,8 @@
   const RX = { laugh: ['😂', 'צחוק'], fire: ['🔥', 'אש'], shock: ['😱', 'הלם'], clap: ['👏', 'כפיים'], brain: ['🤯', 'מוח מתפוצץ'], skull: ['💀', 'גולגולת'] };
   const COUNT_OPTS = E.COUNTS.map((v) => [v, String(v)]);
   const SECS_OPTS = E.SECS.map((v) => [v, String(v)]);
-  const LEVEL_OPTS = [['mix', 'מעורב'], ['easy', 'קל, למשפחה']];
-  const PACK_OPTS = [['all', 'הכול'], ['hag', 'חגים ומסורת'], ['party', 'מסיבה'], ['il', 'ישראל']];
+  const LEVEL_OPTS = [['mix', 'מעורב'], ['hard', 'קשה'], ['easy', 'קל, למשפחה']];
+  const PACK_OPTS = [['all', 'הכול'], ['life', 'על החיים'], ['party', 'מסיבה'], ['il', 'ישראל'], ['hag', 'חגים ומסורת']];
   const packName = (p) => (PACK_OPTS.find((x) => x[0] === p) || PACK_OPTS[0])[1];
   const SITE = 'טריוויה - אונליין';
   const OK_WORDS = ['נכון!', 'בול!', 'יש!', 'מדויק!', 'יפה מאוד!', 'איזה ראש!', 'פגיעה בול!'];
@@ -338,7 +338,9 @@
   function pills(label, k, opts, cur, extra = '') {
     return `<div class="set" role="group" aria-label="${label}"><div class="set-l">${label}</div><div class="pills">${opts.map(([v, t]) => `<button class="pill${v === cur ? ' on' : ''}" data-act="set" data-k="${k}" data-v="${v}" data-fid="set-${k}-${v}" aria-pressed="${v === cur}">${t}</button>`).join('')}</div>${extra}</div>`;
   }
-  const levelName = (l) => (l === 'easy' ? 'קל' : 'מעורב');
+  const levelName = (l) => (l === 'easy' ? 'קל' : l === 'hard' ? 'קשה' : 'מעורב');
+  // קישור למשחק השני שלנו. נפתח בלשונית חדשה, כדי שמי שנמצא בחדר לא יאבד אותו.
+  const promo = () => `<a class="promo" href="https://tod.roikodev.com/" target="_blank" rel="noopener" data-fid="promo-tod"><span class="promo-ic" aria-hidden="true">🎭</span><span class="promo-t"><small>עוד משחק מאיתנו</small><b>אמת או חובה - אונליין</b><span>משחק חברתי לערב עם חברים, למשפחה ולזוגות</span><span class="sr"> (נפתח בלשונית חדשה)</span></span><span class="promo-go" aria-hidden="true">‹</span></a>`;
   // ציור לשאלה (דגלים): מלבנים ועיגולים בלבד, מצוירים כאן בלי קובצי תמונה
   const qimg = (g) => (g && Array.isArray(g.s) ? `<div class="qimg" role="img" aria-label="${esc(g.alt)}"><svg viewBox="0 0 ${Number(g.w)} ${Number(g.h)}" style="aspect-ratio:${Number(g.w)}/${Number(g.h)}" aria-hidden="true" focusable="false">${g.s.map((x) => (x[0] === 'c' ? `<circle cx="${Number(x[1])}" cy="${Number(x[2])}" r="${Number(x[3])}" fill="${esc(x[4])}"/>` : `<rect x="${Number(x[1])}" y="${Number(x[2])}" width="${Number(x[3])}" height="${Number(x[4])}" fill="${esc(x[5])}"/>`)).join('')}</svg></div>` : '');
 
@@ -372,6 +374,7 @@
         <button class="btn gray small" data-act="share-site" data-fid="share-site"><span aria-hidden="true">📲</span> שיתוף</button>
       </div>`}
       ${invited ? '' : vDaily()}
+      ${invited ? '' : promo()}
       <p class="consent">בכניסה למשחק מסכימים ל<a href="/terms.html">תנאי השימוש</a> ול<a href="/privacy.html">מדיניות הפרטיות</a>.</p>
       ${legal()}`;
   }
@@ -535,7 +538,8 @@
       <div class="btn-row">
         <button class="btn gray small" data-act="share-result" data-fid="share-result"><span aria-hidden="true">📲</span> שיתוף התוצאה</button>
         <button class="btn gray small" data-act="${r.local ? 'solo' : 'leave'}" data-fid="end-exit">${r.local ? 'שינוי הגדרות' : 'יציאה'}</button>
-      </div>`;
+      </div>
+      ${promo()}`;
   }
 
   function render() {
@@ -624,6 +628,7 @@
       <li><b>שלוש נכונות ברצף?</b> בונוס על כל תשובה נכונה, עד שהרצף נשבר.</li>
       <li><b>בסוף:</b> טבלה, מקום ראשון ותארים.</li>
     </ol>
+    <p class="hint"><b>שלוש רמות:</b> "מעורב" מתחיל בשאלת חימום ועולה בקושי, "קשה" בלי שאלות קלות בכלל, ו"קל" לכל המשפחה.</p>
     <p class="hint">אין חברים בסביבה? יש משחק יחיד על הטלפון הזה, לבד או בהעברת הטלפון מיד ליד. אפשר לבחור יותר זמן לשאלה, ובמשחק יחיד גם לשחק בלי שעון.</p>
     <button class="btn primary" data-act="close">הבנתי, משחקים</button>`);
   }

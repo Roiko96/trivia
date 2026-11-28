@@ -1,6 +1,6 @@
 // המנוע והשאלות מגיעים מהמשחק שבאתר (scripts/sync-data.js). כאן רק הטיפוסים.
-export type Level = 'mix' | 'easy';
-export type Pack = 'all' | 'hag' | 'party' | 'il';
+export type Level = 'mix' | 'hard' | 'easy';
+export type Pack = 'all' | 'hag' | 'party' | 'il' | 'life';
 // ציור לשאלה (דגלים): מלבנים ['r', x, y, רוחב, גובה, צבע] ועיגולים ['c', מרכז x, מרכז y, רדיוס, צבע]
 export type Shape = ['r', number, number, number, number, string] | ['c', number, number, number, string];
 export type QImg = { w: number; h: number; s: Shape[]; alt: string };
@@ -38,7 +38,7 @@ export const FACTS = bank.FACTS;
 export const AVATARS = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦄', '🐯', '🐨', '🐵', '🐧', '🦉', '🐲', '🦖', '🐳', '🦋', '🐝', '🦩', '🐢', '🦔', '🐺', '🐰', '🐱', '🐶', '🦒', '🐘', '🦜', '🐬', '🦀', '🐞', '🦥', '🦦', '🐿️', '🦚', '🐮', '🐷', '🐔', '🦈', '🐊', '🦓', '🐹'];
 export const COLORS = ['#0B63CE', '#C2255C', '#17753A', '#A84B00', '#7B3FC4', '#0A7285'];
 export const KEYS = ['א', 'ב', 'ג', 'ד'];
-export const PACK_OPTS: [Pack, string][] = [['all', 'הכול'], ['hag', 'חגים ומסורת'], ['party', 'מסיבה'], ['il', 'ישראל']];
+export const PACK_OPTS: [Pack, string][] = [['all', 'הכול'], ['life', 'על החיים'], ['party', 'מסיבה'], ['il', 'ישראל'], ['hag', 'חגים ומסורת']];
 export const packName = (p: Pack | undefined) => (PACK_OPTS.find((x) => x[0] === p) || PACK_OPTS[0])[1];
 export const RX: [string, string, string][] = [['laugh', '😂', 'צחוק'], ['fire', '🔥', 'אש'], ['shock', '😱', 'הלם'], ['clap', '👏', 'כפיים'], ['brain', '🤯', 'מוח מתפוצץ'], ['skull', '💀', 'גולגולת']];
 export const OK_WORDS = ['נכון!', 'בול!', 'יש!', 'מדויק!', 'יפה מאוד!', 'איזה ראש!', 'פגיעה בול!'];

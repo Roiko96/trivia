@@ -11,13 +11,14 @@
   const STREAK_BONUS = 100;
   const COUNTS = [5, 10, 15, 20];
   const SECS = [10, 15, 20, 30];
-  const LEVELS = ['mix', 'easy'];
+  const LEVELS = ['mix', 'hard', 'easy']; // מעורב (עולה בקושי) · קשה (בלי שאלות קלות) · קל (למשפחה)
   // חבילות שאלות לפי אירוע. "all" היא התערובת הרגילה. חבילה מוגדרת לפי נושאים, ואפשר להוסיף לה שאלות בודדות.
   const PACKS = {
     all: null,
     hag: { tags: ['hag'], ids: ['il21', 'il34', 'il35', 'il54', 'il58', 'il59', 'il70', 'il72', 'il73', 'il74', 'fd15', 'fd23'] },
-    party: { tags: ['fun', 'fd', 'mu', 'tv'], ids: [] },
+    party: { tags: ['fun', 'log', 'fd', 'mu', 'tv'], ids: [] },
     il: { tags: ['il', 'heb', 'hag'], ids: [] },
+    life: { tags: ['life'], ids: [] },
   };
   const PACK_KEYS = Object.keys(PACKS);
   function inPack(q, pack) { const p = PACKS[pack]; return !p || p.tags.indexOf(q.t) >= 0 || p.ids.indexOf(q.id) >= 0; }
@@ -47,11 +48,12 @@
     return { id: q.id, text: q.q, opts: order.map((i) => q.a[i]), correct: order.indexOf(0), order, x: q.x || '', t: q.t, d: q.d, img: q.img || null };
   }
 
-  // בוחר שאלות למשחק: בלי חזרות, עולה בקושי, ובלי אותו נושא פעמיים ברצף
+  // בוחר שאלות למשחק: בלי חזרות, עולה בקושי, ובלי אותו נושא פעמיים ברצף.
+  // מגרסה 8 התערובת קשה יותר: שאלה קלה אחת לחימום, אמצע בינוני, וסוף קשה.
   function pickQuestions(bank, opt, rnd) {
     const count = opt.count;
     const usedSet = new Set(opt.used || []);
-    const base = opt.level === 'easy' ? bank.filter((q) => q.d === 1) : bank;
+    const base = opt.level === 'easy' ? bank.filter((q) => q.d === 1) : opt.level === 'hard' ? bank.filter((q) => q.d >= 2) : bank;
     const pool = opt.pack && PACKS[opt.pack] ? base.filter((q) => inPack(q, opt.pack)) : base;
     let fresh = pool.filter((q) => !usedSet.has(q.id));
     let reset = false;
@@ -70,9 +72,11 @@
       const pos = count > 1 ? i / (count - 1) : 0;
       let pref;
       if (opt.level === 'easy') pref = [1];
-      else if (pos < 0.3) pref = [1, 2, 3];
-      else if (pos < 0.7) pref = rnd(2) ? [2, 1, 3] : [1, 2, 3];
-      else pref = rnd(3) ? [2, 3, 1] : [3, 2, 1];
+      else if (opt.level === 'hard') pref = rnd(4) ? [3, 2] : [2, 3]; // קשה: בערך שלוש מכל ארבע שאלות הן מהרמה הגבוהה
+      else if (i === 0) pref = [1, 2, 3]; // מעורב: שאלת חימום אחת, ואז עולים מהר
+      else if (pos < 0.35) pref = rnd(3) ? [2, 1, 3] : [1, 2, 3];
+      else if (pos < 0.7) pref = rnd(3) ? [2, 3, 1] : [3, 2, 1];
+      else pref = rnd(4) ? [3, 2, 1] : [2, 3, 1];
       let chosen = null;
       for (const strict of [2, 1, 0]) { // 2: קושי, נושא ותקרה · 1: קושי ונושא · 0: כל מה שנשאר
         for (const d of pref) {

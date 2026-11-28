@@ -28,8 +28,8 @@ type Props = {
 
 const COUNT_OPTS: [number, string][] = E.COUNTS.map((v) => [v, String(v)]);
 const SECS_OPTS: [number, string][] = E.SECS.map((v) => [v, String(v)]);
-const LEVEL_OPTS: [Level, string][] = [['mix', 'מעורב'], ['easy', 'קל, למשפחה']];
-const levelName = (l: Level) => (l === 'easy' ? 'קל' : 'מעורב');
+const LEVEL_OPTS: [Level, string][] = [['mix', 'מעורב'], ['hard', 'קשה'], ['easy', 'קל, למשפחה']];
+const levelName = (l: Level) => (l === 'easy' ? 'קל' : l === 'hard' ? 'קשה' : 'מעורב');
 const MEDALS = ['🥇', '🥈', '🥉'];
 
 function useNow(ms: number) {

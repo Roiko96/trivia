@@ -432,7 +432,7 @@ setInterval(() => {
 }, 10 * 60e3).unref();
 
 // ---------- שאלת היום (לווידג׳טים ולאפליקציה): אותה שאלה לכולם באותו יום ----------
-const EASY = BANK.filter((q) => q.d === 1 && !q.img); // שאלת היום: קלה ובלי תמונה, כדי שתתאים גם לווידג׳ט
+const EASY = BANK.filter((q) => q.d === 2 && !q.img); // שאלת היום: רמה בינונית (מגרסה 8, קודם הייתה קלה) ובלי תמונה, כדי שתתאים גם לווידג׳ט
 function daily(day) {
   let seed = hash('trivia:' + day);
   const next = (n) => { seed = (seed + 0x6D2B79F5) >>> 0; let x = seed; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return Math.floor((((x ^ (x >>> 14)) >>> 0) / 4294967296) * n); };
