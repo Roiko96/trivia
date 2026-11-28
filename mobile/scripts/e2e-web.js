@@ -197,7 +197,7 @@ function startProxy() {
       await a.waitForFunction((k) => document.body.textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('[data-testid="qtext"]'), i + 1, { timeout: 15000 });
       const qa = await txt(a, 'qtext');
       // לצילומי חנות: רק שאלות בלי שמות של מותגים, תוכניות או אמנים. אחרת עוצרים ומנסים שוב
-      if (process.env.NEUTRAL && (i === 0 || i === 2) && !['sci', 'geo', 'an', 'num', 'heb'].includes((await srcOf(a)).t)) { console.log('שאלה לא מתאימה לצילום, מנסים שוב'); process.exitCode = 3; throw new Error('retry'); }
+      if (process.env.NEUTRAL && (i === 0 || i === 2) && !['sci', 'geo', 'an', 'num', 'heb', 'life', 'log', 'hag', 'hnk', 'pur', 'pes'].includes((await srcOf(a)).t)) { console.log('שאלה לא מתאימה לצילום, מנסים שוב'); process.exitCode = 3; throw new Error('retry'); }
       await b.waitForFunction((t) => { const e = document.querySelector('[data-testid="qtext"]'); return e && e.textContent === t; }, qa, { timeout: 15000 });
       await w.waitForFunction((t) => { const e = document.querySelector('.qtext'); return e && e.textContent === t; }, qa, { timeout: 15000 });
       if (i === 0) { // בזמן הקריאה אי אפשר לענות
