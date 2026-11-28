@@ -1,16 +1,16 @@
-# trivia14 · ה-build האחרון של האפליקציה "טריוויה - אונליין" לשתי החנויות (גרסה 1.0.0, build 2 בשתיהן).
+# trivia16 · ה-build האחרון של האפליקציה "טריוויה - אונליין" לשתי החנויות (גרסה 1.0.0, build 3 בשתיהן).
 # מה: מושך את קוד האפליקציה לשרת, מריץ את הבדיקות, מחבר את הפרויקט ל-Expo, ושולח build לאנדרואיד ולאייפון.
-# למה: הפיתוח נסגר (גרסה 9 באוויר). build 2 הוא זה שמוגש לאפל ולגוגל. הבנייה רצה אצל Expo.
+# למה: הפיתוח נסגר (גרסה 10 באוויר). build 3 הוא זה שמוגש לאפל ולגוגל. הבנייה רצה אצל Expo.
 # לא נוגע במשחק שרץ בשרת, לא ב-nginx ולא באפליקציות אחרות. עובד רק בתיקייה /srv/trivia-app.
-# הרצה חוזרת בטוחה: build מספר 2 שכבר נשלח לא נשלח שוב. build 1 הישן לא נספר.
-trivia14_run() {
-  local C=fae6e00c6154f3a599ef093fc6a0e2f28cc912af APPJSON_SHA=ea0d8d2b387160848cc92b26a04687894c7e506ca1aa74db4dffb0a3103539dc BN=2
+# הרצה חוזרת בטוחה: build מספר 3 שכבר נשלח לא נשלח שוב. builds ישנים (1, 2) לא נספרים.
+trivia16_run() {
+  local C=af79651bc363d28499c5c3da09c2da9889e519f7 APPJSON_SHA=5bbf292b0eefe633aeca8f1d04f37ccb1233df2c8d0809013a177e4835d16889 BN=3
   local APP=${TRIVIA_APP:-/srv/trivia-app} PORT=${TRIVIA_PORT:-8788} REPO=${TRIVIA_REPO:-https://github.com/Roiko96/trivia.git}
-  local LOG=/root/trivia14.log M WHO PID OLDPID GOT N1 N2 N3 R AST AURL IST RC=9 SENT_A SENT_I i H V
+  local LOG=/root/trivia16.log M WHO PID OLDPID GOT N1 N2 N3 R AST AURL IST RC=9 SENT_A SENT_I i H V
   M=$APP/mobile; : > "$LOG"
   echo "=================================================================="
-  echo " trivia14 · מה: ה-build האחרון של האפליקציה לשתי החנויות (1.0.0, build 2 באפל ובגוגל)"
-  echo " למה:  זה ה-build שמוגש ל-App Store ול-Google Play: רמה קשה, חנוכה, על החיים, 852 שאלות, נעילת חדר"
+  echo " trivia16 · מה: ה-build האחרון של האפליקציה לשתי החנויות (1.0.0, build 3 באפל ובגוגל)"
+  echo " למה:  זה ה-build שמוגש ל-App Store ול-Google Play: 905 שאלות, כל החבילות, נעילת חדר, חסימת שחקן, המשך משחק שנקטע"
   echo " נוגע רק ב: $APP (קוד האפליקציה). המשחק שרץ בשרת לא משתנה."
   echo "=================================================================="
   [ "$(id -u)" = 0 ] || { echo "X צריך root. לא שיניתי כלום."; return 1; }
@@ -19,11 +19,11 @@ trivia14_run() {
   for i in git node npm eas curl; do command -v "$i" >/dev/null 2>&1 || { echo "    X חסר הכלי $i בשרת. לא שיניתי כלום."; return 1; }; done
   H=$(curl -s --max-time 5 "http://127.0.0.1:$PORT/api/health")
   V=$(curl -s --max-time 5 "http://127.0.0.1:$PORT/" | grep -o 'app\.js?v=[0-9]*' | head -1)
-  if ! echo "$H" | grep -q '"questions":852' || [ "$V" != "app.js?v=9" ] || ! curl -s --max-time 5 "http://127.0.0.1:$PORT/api/daily" | grep -q '"promo":'; then
-    echo "    X המשחק בשרת לא בגרסה 9 עם 852 שאלות (יש: $V · $H)."
-    echo "      האפליקציה צריכה את הגרסה הזאת. מריצים קודם את trivia13. לא שיניתי כלום."; return 1
+  if ! echo "$H" | grep -q '"questions":905' || [ "$V" != "app.js?v=10" ] || ! curl -s --max-time 5 "http://127.0.0.1:$PORT/api/daily" | grep -q '"n":'; then
+    echo "    X המשחק בשרת לא בגרסה 10 עם 905 שאלות (יש: $V · $H)."
+    echo "      האפליקציה צריכה את הגרסה הזאת. מריצים קודם את trivia15. לא שיניתי כלום."; return 1
   fi
-  echo "    V המשחק בשרת בגרסה 9 עם 852 שאלות"
+  echo "    V המשחק בשרת בגרסה 10 עם 905 שאלות"
   WHO=$(eas whoami 2>/dev/null | head -1)
   [ -n "$WHO" ] || { echo "    X לא מחובר ל-Expo. מריצים: eas login   ואז שוב את הבלוק. לא שיניתי כלום."; return 1; }
   echo "    V מחובר ל-Expo בתור: $WHO"
@@ -66,11 +66,11 @@ trivia14_run() {
   [ -n "$PID" ] || { echo "    X הפרויקט לא חובר ל-Expo. build לא נשלח. לשלוח לי את הפלט."; return 1; }
   echo "    V מזהה הפרויקט ב-Expo: $PID"
 
-  # מה כבר נשלח בעבר עם מספר build $BN (כדי לא לשלוח את אותו build פעמיים). build 1 לא נספר
-  trivia14_state() { (cd "$M" && EAS_NO_VCS=1 eas build:list --platform "$1" --app-build-version "$BN" --limit 5 --json --non-interactive 2>/dev/null) | BN="$BN" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const b=JSON.parse(s).filter((x)=>x.appBuildVersion==null||String(x.appBuildVersion)===process.env.BN)[0];const a=b.artifacts||{};console.log(b.status+"|"+(a.applicationArchiveUrl||a.buildUrl||"")+"|"+b.id)}catch(e){console.log("NONE||")}})'; }
+  # מה כבר נשלח בעבר עם מספר build $BN (כדי לא לשלוח את אותו build פעמיים). builds ישנים לא נספרים
+  trivia16_state() { (cd "$M" && EAS_NO_VCS=1 eas build:list --platform "$1" --app-build-version "$BN" --limit 5 --json --non-interactive 2>/dev/null) | BN="$BN" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const b=JSON.parse(s).filter((x)=>x.appBuildVersion==null||String(x.appBuildVersion)===process.env.BN)[0];const a=b.artifacts||{};console.log(b.status+"|"+(a.applicationArchiveUrl||a.buildUrl||"")+"|"+b.id)}catch(e){console.log("NONE||")}})'; }
 
   echo "--- 5/7 build לאנדרואיד (AAB)"
-  R=$(trivia14_state android); AST=${R%%|*}
+  R=$(trivia16_state android); AST=${R%%|*}
   case "$AST" in
     NEW|IN_QUEUE|IN_PROGRESS|FINISHED) SENT_A=1; echo "    V build $BN לאנדרואיד כבר קיים אצל Expo (מצב: $AST). לא שולחת שוב." ;;
     *)
@@ -79,7 +79,7 @@ trivia14_run() {
   esac
 
   echo "--- 6/7 build לאייפון, ושליחה ל-App Store Connect"
-  R=$(trivia14_state ios); IST=${R%%|*}
+  R=$(trivia16_state ios); IST=${R%%|*}
   case "$IST" in
     NEW|IN_QUEUE|IN_PROGRESS|FINISHED) SENT_I=1; RC=0; echo "    V build $BN לאייפון כבר קיים אצל Expo (מצב: $IST). לא שולחת שוב."
       echo "      אם הוא עוד לא הגיע ל-App Store Connect: cd $M && EAS_NO_VCS=1 eas submit --platform ios --profile production --latest" ;;
@@ -96,13 +96,13 @@ trivia14_run() {
   AST=""; AURL=""
   if [ -n "$SENT_A" ]; then
     for i in $(seq 1 80); do
-      R=$(trivia14_state android); AST=${R%%|*}; AURL=$(echo "$R" | cut -d'|' -f2)
+      R=$(trivia16_state android); AST=${R%%|*}; AURL=$(echo "$R" | cut -d'|' -f2)
       case "$AST" in FINISHED|ERRORED|CANCELED) break ;; esac
       sleep 30
     done
   fi
-  R=$(trivia14_state ios); IST=${R%%|*}
-  unset -f trivia14_state
+  R=$(trivia16_state ios); IST=${R%%|*}
+  unset -f trivia16_state
 
   echo "=================================================================="
   echo " מזהה הפרויקט ב-Expo: $PID"
@@ -119,4 +119,4 @@ trivia14_run() {
   echo " חזרה לאחור: אין מה להחזיר בשרת. build שנשלח אפשר לבטל ב-expo.dev. פרטים ב-$LOG"
   echo "=================================================================="
 }
-trivia14_run
+trivia16_run
