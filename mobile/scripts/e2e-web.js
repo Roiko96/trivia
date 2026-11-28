@@ -74,6 +74,7 @@ function startProxy() {
     await id(a, 'create').waitFor();
     assert.strictEqual(await a.evaluate(() => document.documentElement.dir), 'rtl');
     assert.ok((await a.textContent('body')).includes('טריוויה - אונליין'));
+    await id(a, 'daily0').waitFor({ timeout: 8000 }).catch(() => {}); // שאלת היום מגיעה מהשרת רגע אחרי שהמסך עולה
     await shot(a, 'app-1-home');
     await id(a, 'create').click();
     await a.waitForFunction(() => /קודם כותבים שם/.test(document.querySelector('[data-testid="note"]').textContent));
