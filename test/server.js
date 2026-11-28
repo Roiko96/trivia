@@ -329,6 +329,10 @@ async function loadGuard() {
   await L3.until((x) => x.gone && x.gone.reason === 'server-busy', 3000, 'חיבור מעל התקרה נדחה');
   const busy = await post('/api/create', { name: 'ד', token: tok('g4') });
   assert.strictEqual(busy.status, 503); assert.ok(/עמוס/.test(busy.body.error));
+  const late = await post('/api/join', { code: c.body.code, name: 'ה', token: tok('g5') });
+  assert.strictEqual(late.status, 503, 'שחקן חדש לא נכנס כשאין קו פנוי');
+  const h = await fetch(B + '/api/health').then((r) => r.json());
+  assert.strictEqual(h.cap, 2); assert.ok(typeof h.lag === 'number' && h.lag >= 0 && h.lag < 250);
   assert.strictEqual((await actAs(c.body.code, T[0], 'start')).status, 200, 'מי שכבר בפנים ממשיך לשחק');
   await L1.until((x) => x.state.phase === 'ask');
   L2.close();

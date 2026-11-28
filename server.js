@@ -19,7 +19,11 @@ const QREPORTS_FILE = path.join(DATA_DIR, 'qreports.json'); // דיווחים ש
 const MAX_ROOMS = Number(process.env.MAX_ROOMS || 20000); // תקרת בטיחות בלבד, לא מגבלה על הקהל
 const MAX_PLAYERS = 12; // עד 12 משתתפים בחדר
 const MAX_STREAMS = 40; // חיבורים חיים לחדר אחד (כמה לשוניות לכל שחקן)
-const MAX_CONNS = Number(process.env.MAX_CONNS || 5000); // וסת עומס: תקרת חיבורים חיים לכל השרת. מעליה חדרים חדשים מחכים
+// וסת עומס: תקרת חיבורים חיים לכל השרת. מותאמת ל-nginx של השרת (4 תהליכים x 768 חיבורים, שני חיבורים לכל שחקן,
+// ומשותף לכל האתרים), כך שהמשחק לעולם לא תופס את כל הקווים ולא מפריע לאתרים האחרים.
+const MAX_CONNS = Number(process.env.MAX_CONNS || 800);
+const MAX_LAG = Number(process.env.MAX_LAG || 250); // אלפיות שנייה של עיכוב בתגובה שמעליהן חדרים חדשים מחכים
+const MAX_RSS = Number(process.env.MAX_RSS_MB || 700) * 1048576; // תקרת זיכרון שמעליה חדרים חדשים מחכים
 const ROOM_TTL = 18 * 3600e3;
 const LEAD_MS = Number(process.env.LEAD_MS || 3000); // זמן לקרוא את השאלה לפני שהתשובות נפתחות
 const REVEAL_MS = Number(process.env.REVEAL_MS || 8000);
@@ -40,6 +44,17 @@ const streams = new Map();
 /** @type {Map<string, any>} code -> timeout */
 const timers = new Map();
 let totalStreams = 0; // כמה טלפונים מחוברים כרגע בלייב, בכל החדרים
+
+// מד עומס: בודק כל חצי שנייה בכמה השרת מתעכב. אם הוא מתחיל להאט, חדרים חדשים מחכים רגע,
+// ומי שכבר משחק ממשיך בלי להרגיש.
+let lagMs = 0;
+let lagAt = Date.now();
+setInterval(() => {
+  const t = Date.now();
+  lagMs = Math.round(lagMs * 0.7 + Math.max(0, t - lagAt - 500) * 0.3);
+  lagAt = t;
+}, 500).unref();
+const crowded = () => rooms.size >= MAX_ROOMS || totalStreams >= MAX_CONNS * 0.9 || lagMs > MAX_LAG || process.memoryUsage.rss() > MAX_RSS;
 
 // ---------- helpers ----------
 const now = () => Date.now();
@@ -493,7 +508,7 @@ const server = http.createServer(async (req, res) => {
   if (!direct && req.method === 'POST' && tooMany(floodLimiter, ip, 10e3, 1500)) return json(res, 429, { error: 'יותר מדי בקשות, נסו עוד רגע' });
 
   try {
-    if (p === '/api/health') return json(res, 200, { ok: true, rooms: rooms.size, questions: BANK.length, live: totalStreams });
+    if (p === '/api/health') return json(res, 200, { ok: true, rooms: rooms.size, questions: BANK.length, live: totalStreams, cap: MAX_CONNS, lag: lagMs });
 
     if (p === '/api/daily' && req.method === 'GET') {
       const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
@@ -518,7 +533,7 @@ const server = http.createServer(async (req, res) => {
       if (badName(name)) return json(res, 400, { error: 'השם הזה לא מתאים. בוחרים שם אחר' });
       if (token.length < 16) return json(res, 400, { error: 'טוקן חסר' });
       if (!direct && limited(ip)) return json(res, 429, { error: 'יותר מדי חדרים, נסו עוד רגע' });
-      if (rooms.size >= MAX_ROOMS || totalStreams >= MAX_CONNS * 0.97) return json(res, 503, { error: 'השרת עמוס כרגע. מנסים שוב בעוד דקה' });
+      if (crowded()) return json(res, 503, { error: 'השרת עמוס כרגע. מנסים שוב בעוד דקה' });
       const room = {
         code: newCode(), createdAt: now(), updatedAt: now(), ownerId: null,
         phase: 'lobby', settings: { count: 10, secs: 15, level: 'mix' },
@@ -546,6 +561,7 @@ const server = http.createServer(async (req, res) => {
         if (!name) return json(res, 400, { error: 'צריך שם' });
         if (badName(name)) return json(res, 400, { error: 'השם הזה לא מתאים. בוחרים שם אחר' });
         if (room.players.length >= MAX_PLAYERS) return json(res, 403, { error: `החדר מלא: עד ${MAX_PLAYERS} משתתפים` });
+        if (totalStreams >= MAX_CONNS) return json(res, 503, { error: 'השרת עמוס כרגע. מנסים שוב בעוד דקה' });
         me = addPlayer(room, name, token);
       } else if (name && !badName(name)) {
         me.name = name;
