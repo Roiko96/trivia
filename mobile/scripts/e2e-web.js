@@ -14,6 +14,8 @@ const { BANK } = require('../../public/questions.js');
 const DIST = process.argv[2] || '/tmp/trivia-web';
 const SHOTS = process.argv[3] || '';
 const API = 8931, WEB = 8932;
+// גודל המסך לבדיקה ולצילומים. לצילומי חנות: אפל VW=393 VH=852 DPR=3 (1179×2556), גוגל VW=360 VH=640 DPR=3 (1080×1920)
+const VW = Number(process.env.VW || 390), VH = Number(process.env.VH || 844), DPR = Number(process.env.DPR || 2), PREFIX = process.env.PREFIX || 'app';
 const APP = `http://127.0.0.1:${WEB}`, SITE = `http://127.0.0.1:${API}`;
 const BY_TEXT = new Map(BANK.map((q) => [q.q, q]));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf' };
@@ -49,13 +51,13 @@ function startProxy() {
   const browser = await chromium.launch();
   const errors = [];
   const phone = async (label) => {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'he-IL' });
+    const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, locale: 'he-IL' });
     const pg = await ctx.newPage();
     pg.on('console', (m) => { if (m.type() === 'error') errors.push(`${label}: ${m.text()}`); });
     pg.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
     return pg;
   };
-  const shot = async (pg, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await pg.screenshot({ path: path.join(SHOTS, name + '.png') }); } };
+  const shot = async (pg, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await pg.screenshot({ path: path.join(SHOTS, name.replace(/^app/, PREFIX) + '.png') }); } };
   const id = (pg, t) => pg.getByTestId(t).first();
   const txt = async (pg, t) => (await id(pg, t).textContent()) || '';
   const rightIndex = async (pg) => { const q = BY_TEXT.get(await txt(pg, 'qtext')); assert.ok(q, 'השאלה מהמאגר'); for (let i = 0; i < 4; i++) if ((await txt(pg, 'opt' + i)).includes(q.a[0])) return i; throw new Error('אין תשובה נכונה על המסך'); };
@@ -110,6 +112,7 @@ function startProxy() {
     await id(a, 'set-secs-10').click();
     await b.waitForFunction(() => /5 שאלות · 10 שניות/.test(document.body.textContent));
     await w.waitForFunction(() => /5 שאלות · 10 שניות/.test(document.body.textContent));
+    await id(a, 'room-code').scrollIntoViewIfNeeded();
     await shot(a, 'app-3-lobby');
     // החלפת דמות
     const before = await a.getByTestId('lobby-player').first().textContent();
@@ -139,6 +142,8 @@ function startProxy() {
     for (let i = 0; i < 5; i++) {
       await a.waitForFunction((k) => document.body.textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('[data-testid="qtext"]'), i + 1, { timeout: 15000 });
       const qa = await txt(a, 'qtext');
+      // לצילומי חנות: רק שאלות בלי שמות של מותגים, תוכניות או אמנים. אחרת עוצרים ומנסים שוב
+      if (process.env.NEUTRAL && (i === 0 || i === 2) && !['sci', 'geo', 'an', 'num', 'fun', 'heb', 'fd'].includes(BY_TEXT.get(qa).t)) { console.log('שאלה לא מתאימה לצילום, מנסים שוב'); process.exitCode = 3; throw new Error('retry'); }
       await b.waitForFunction((t) => { const e = document.querySelector('[data-testid="qtext"]'); return e && e.textContent === t; }, qa, { timeout: 15000 });
       await w.waitForFunction((t) => { const e = document.querySelector('.qtext'); return e && e.textContent === t; }, qa, { timeout: 15000 });
       if (i === 0) { // בזמן הקריאה אי אפשר לענות
