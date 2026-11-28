@@ -143,7 +143,7 @@ function startProxy() {
       await a.waitForFunction((k) => document.body.textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('[data-testid="qtext"]'), i + 1, { timeout: 15000 });
       const qa = await txt(a, 'qtext');
       // לצילומי חנות: רק שאלות בלי שמות של מותגים, תוכניות או אמנים. אחרת עוצרים ומנסים שוב
-      if (process.env.NEUTRAL && (i === 0 || i === 2) && !['sci', 'geo', 'an', 'num', 'fun', 'heb', 'fd'].includes(BY_TEXT.get(qa).t)) { console.log('שאלה לא מתאימה לצילום, מנסים שוב'); process.exitCode = 3; throw new Error('retry'); }
+      if (process.env.NEUTRAL && (i === 0 || i === 2) && !['sci', 'geo', 'an', 'num', 'heb'].includes(BY_TEXT.get(qa).t)) { console.log('שאלה לא מתאימה לצילום, מנסים שוב'); process.exitCode = 3; throw new Error('retry'); }
       await b.waitForFunction((t) => { const e = document.querySelector('[data-testid="qtext"]'); return e && e.textContent === t; }, qa, { timeout: 15000 });
       await w.waitForFunction((t) => { const e = document.querySelector('.qtext'); return e && e.textContent === t; }, qa, { timeout: 15000 });
       if (i === 0) { // בזמן הקריאה אי אפשר לענות
@@ -167,7 +167,7 @@ function startProxy() {
       assert.strictEqual(await a.getByTestId('opt-right').count(), 1);
       assert.ok((await a.getByTestId('board-row').count()) === 3, 'טבלה של שלושה');
       if (i === 0) { await shot(a, 'app-6-reveal'); await id(a, 'rx-fire').click(); await w.waitForSelector('.floater'); await id(a, 'flag').click(); await a.waitForFunction(() => /נבדוק את השאלה/.test(document.body.textContent)); }
-      if (i === 2) { assert.ok(await a.getByTestId('joke').count() === 1, 'הפסקת בדיחה אחרי השאלה השלישית'); assert.ok(/בונוס 100/.test(await txt(a, 'banner')), 'בונוס רצף מהתשובה השלישית'); await shot(a, 'app-7-joke'); }
+      if (i === 2) { assert.ok(await a.getByTestId('joke').count() === 1, 'הפסקת בדיחה אחרי השאלה השלישית'); assert.ok(/בונוס 100/.test(await txt(a, 'banner')), 'בונוס רצף מהתשובה השלישית'); await id(a, 'joke').scrollIntoViewIfNeeded(); await shot(a, 'app-7-joke'); }
       if (i === 1) { // רענון באמצע משחק מחזיר לאותו חדר
         await b.reload();
         await id(b, 'room-resume').waitFor();

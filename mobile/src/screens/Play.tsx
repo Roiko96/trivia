@@ -1,5 +1,6 @@
 // מסכי המשחק עצמו: לובי, העברת טלפון, שאלה, תשובה וסיום. אותם מסכים לחדר חי ולמשחק יחיד,
 // כי שניהם מפיקים את אותה צורת מצב.
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, BackHandler, Easing, Linking, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { AVATARS, BAD_WORDS, E, KEYS, MISS_WORDS, OK_WORDS, RX, endQuip, num, type Level } from '../data';
@@ -389,6 +390,12 @@ export default function Play(p: Props) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const say = (m: string) => { setToast(m); if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setToast(''), 2800); };
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  // המסך נשאר דולק כל עוד משחקים: בלובי מחכים לחברים, ושאלה יכולה להימשך חצי דקה בלי נגיעה
+  useEffect(() => {
+    activateKeepAwakeAsync('trivia-play').catch(() => {});
+    return () => { deactivateKeepAwake('trivia-play').catch(() => {}); };
+  }, []);
 
   // הודעות שגיאה מהשרת
   useEffect(() => { if (p.notice) { say(p.notice); p.clearNotice(); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [p.notice]);
