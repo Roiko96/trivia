@@ -4,6 +4,7 @@
   const E = window.TRIVIA_ENGINE;
   const BANK = window.TRIVIA_BANK;
   const JOKES = window.TRIVIA_JOKES;
+  const FACTS = window.TRIVIA_FACTS || [];
 
   // ---------- utils ----------
   const $ = (s, r = document) => r.querySelector(s);
@@ -27,6 +28,11 @@
   const SECS_OPTS = E.SECS.map((v) => [v, String(v)]);
   const LEVEL_OPTS = [['mix', 'מעורב'], ['easy', 'קל, למשפחה']];
   const SITE = 'טריוויה - אונליין';
+  const OK_WORDS = ['נכון!', 'בול!', 'יש!', 'מדויק!', 'יפה מאוד!', 'איזה ראש!', 'פגיעה בול!'];
+  const BAD_WORDS = ['לא הפעם', 'אופס', 'כמעט', 'זה לא זה', 'פספוס קטן', 'ניחוש אמיץ', 'בפעם הבאה'];
+  const MISS_WORDS = ['הזמן נגמר', 'השעון ניצח הפעם', 'חשבנו יותר מדי'];
+  // שורה קטנה ומחויכת במסך הסיום, לפי אחוז התשובות הנכונות
+  const endQuip = (ok, asked) => { const p = asked ? ok / asked : 0; return p === 1 ? 'מושלם. אין לנו מה ללמד אותך.' : p >= 0.8 ? 'כמעט מושלם. עוד סיבוב אחד וזה שם.' : p >= 0.5 ? 'לא רע בכלל. המוח התחמם.' : p >= 0.2 ? 'היו רגעים יפים. בעיקר בין השאלות.' : 'העיקר הבריאות. ועוד סיבוב.'; };
 
   const S = {
     view: 'home', // home | solo-setup | game
@@ -174,7 +180,7 @@
     es.addEventListener('react', (e) => floater(JSON.parse(e.data)));
     es.addEventListener('gone', (e) => {
       const why = (JSON.parse(e.data) || {}).reason;
-      goHome(why === 'removed' ? 'הוסרת מהחדר' : why === 'busy' ? 'החדר עמוס כרגע, מנסים שוב עוד רגע' : 'החדר נסגר');
+      goHome(why === 'removed' ? 'הוסרת מהחדר' : why === 'busy' ? 'החדר עמוס כרגע, מנסים שוב עוד רגע' : why === 'server-busy' ? 'השרת עמוס כרגע. מנסים שוב בעוד דקה' : 'החדר נסגר');
     });
     es.onopen = () => { $('#net').hidden = true; };
     es.onerror = () => { if (S.es === es) $('#net').hidden = false; };
@@ -251,7 +257,7 @@
       const picked = E.pickQuestions(BANK, { count: total, level: cfg.level, used: seen }, rnd);
       const ids = picked.list.map((q) => q.id);
       LS.set('trv_seen', JSON.stringify((picked.reset ? [] : seen).concat(ids).slice(-BANK.length)));
-      this.g = { players, cfg, list: picked.list, n: 0, total, per: cfg.count, phase: 'lobby', q: null, last: null, final: null, jokes: E.shuffle(JOKES.map((_, i) => i), rnd) };
+      this.g = { players, cfg, list: picked.list, n: 0, total, per: cfg.count, phase: 'lobby', q: null, last: null, final: null, jokes: E.shuffle(JOKES.map((_, i) => i), rnd), facts: E.shuffle(FACTS.map((_, i) => i), rnd), breaks: 0 };
       this.ask();
     },
     cur() { return this.g.players[this.g.n % this.g.players.length]; },
@@ -277,8 +283,12 @@
       if (ans) counts[ans.c]++;
       const res = E.applyAnswer(p, ans, q.correct, q.endsAt ? q.endsAt - q.startsAt : 0);
       const lastQ = g.n + 1 >= g.total;
-      const joke = !lastQ && (g.n + 1) % 3 === 0 && g.jokes.length ? JOKES[g.jokes.pop()] : null;
-      g.last = { n: g.n, id: q.id, correct: q.correct, x: q.x, counts, results: { [p.id]: res }, joke, nextAt: 0, lastQ };
+      let joke = null, jk = null;
+      if (!lastQ && (g.n + 1) % 3 === 0) {
+        g.breaks++;
+        if (g.breaks % 2 === 0 && g.facts.length) { joke = FACTS[g.facts.pop()]; jk = 'fact'; } else if (g.jokes.length) { joke = JOKES[g.jokes.pop()]; jk = 'joke'; }
+      }
+      g.last = { n: g.n, id: q.id, correct: q.correct, x: q.x, counts, results: { [p.id]: res }, joke, jk, nextAt: 0, lastQ };
       g.phase = 'reveal';
       this.push();
     },
@@ -397,7 +407,7 @@
         </div>
       </section>
       <section class="card" aria-label="שחקנים בחדר">
-        <div class="sec-h"><h2>בחדר עכשיו (${r.players.length})</h2><button class="link" data-act="avatar" data-fid="avatar">החלפת דמות</button></div>
+        <div class="sec-h"><h2>בחדר עכשיו (${r.players.length} מתוך ${r.max || 12})</h2><button class="link" data-act="avatar" data-fid="avatar">החלפת דמות</button></div>
         <ul class="plist">${r.players.map((p) => `<li class="${p.online ? '' : 'off'}">${ava(p)}<span class="pn">${esc(p.name)}</span>${p.id === r.hostId ? '<span class="tagc">מארח</span>' : ''}${p.id === r.you ? '<span class="tagc me">את/ה</span>' : ''}${p.online ? '' : '<span class="sr">, לא מחובר כרגע</span>'}</li>`).join('')}</ul>
       </section>
       ${host ? `<section class="card" aria-label="הגדרות המשחק">
@@ -451,10 +461,11 @@
     const me = r.players.find((p) => p.id === r.you) || {};
     const multi = r.players.length > 1;
     const host = r.hostId === r.you;
+    const quip = (list) => list[(String(v.id || '').split('').reduce((s, c) => s + c.charCodeAt(0), 0) + r.n) % list.length];
     const banner = res.ok
-      ? `<div class="banner good"><span class="big" aria-hidden="true">✅</span><div><b>נכון! +${num(res.gain)}</b>${res.bonus ? `<span class="bonus">🔥 רצף של ${res.streak}, בונוס ${res.bonus}</span>` : ''}</div></div>`
-      : res.c == null ? `<div class="banner miss"><span class="big" aria-hidden="true">⏰</span><div><b>הזמן נגמר</b></div></div>`
-        : `<div class="banner bad"><span class="big" aria-hidden="true">❌</span><div><b>לא הפעם</b></div></div>`;
+      ? `<div class="banner good"><span class="big" aria-hidden="true">✅</span><div><b>${quip(OK_WORDS)} +${num(res.gain)}</b>${res.bonus ? `<span class="bonus">🔥 רצף של ${res.streak}, בונוס ${res.bonus}</span>` : ''}</div></div>`
+      : res.c == null ? `<div class="banner miss"><span class="big" aria-hidden="true">⏰</span><div><b>${quip(MISS_WORDS)}</b></div></div>`
+        : `<div class="banner bad"><span class="big" aria-hidden="true">❌</span><div><b>${quip(BAD_WORDS)}</b></div></div>`;
     return `${top(`שאלה ${r.n + 1} מתוך ${r.total}`, `<span class="chip" aria-label="הניקוד שלך: ${num(me.score)}">${num(me.score)}</span>`)}
       ${r.local && multi ? `<div class="turn">${ava(me)} <b>${esc(me.name)}</b></div>` : ''}
       <h1 class="sr">התשובה לשאלה ${r.n + 1}</h1>
@@ -466,7 +477,7 @@
   }).join('')}</ul>
       ${v.x ? `<div class="fact"><span aria-hidden="true">💡</span><p>${esc(v.x)}</p></div>` : ''}
       ${v.id ? (S.flagged === v.id ? '<p class="flagged">תודה, נבדוק את השאלה הזאת.</p>' : `<button class="link flag" data-act="flag" data-fid="flag">יש טעות בשאלה? דווחו לנו</button>`) : ''}
-      ${v.joke ? `<div class="joke"><span class="jl"><span aria-hidden="true">😄</span> הפסקת בדיחה</span><p>${esc(v.joke)}</p></div>` : ''}
+      ${v.joke ? `<div class="joke${v.jk === 'fact' ? ' fct' : ''}"><span class="jl"><span aria-hidden="true">${v.jk === 'fact' ? '🤓' : '😄'}</span> ${v.jk === 'fact' ? 'הידעת?' : 'הפסקת בדיחה'}</span><p>${esc(v.joke)}</p></div>` : ''}
       ${multi ? `<section aria-label="טבלה"><h2 class="sec-t">טבלה</h2>${board(r, 5)}</section>` : ''}
       ${r.local ? '' : `<div class="rxbar" role="group" aria-label="תגובות">${Object.keys(RX).map((k) => `<button class="rxb" data-act="react" data-v="${k}" data-fid="rx-${k}" aria-label="${RX[k][1]}"><span aria-hidden="true">${RX[k][0]}</span></button>`).join('')}</div>`}
       <div class="nextbar">
@@ -484,8 +495,8 @@
     const medals = ['🥇', '🥈', '🥉'];
     const nameOf = (id) => (r.players.find((p) => p.id === id) || {}).name || '';
     const head = single
-      ? `<div class="winner">${ava(win, 'xl')}<h1>${num(win.score)} נקודות</h1><p class="sub">${win.ok || 0} נכונות מתוך ${f.asked}${f.record ? ' · <b>שיא אישי חדש! 🎉</b>' : f.best ? ` · השיא שלך: ${num(f.best)}` : ''}</p></div>`
-      : `<div class="winner"><div class="crown" aria-hidden="true">👑</div>${ava(win, 'xl')}<h1>${esc(win.name)} במקום הראשון!</h1><p class="sub">${num(win.score)} נקודות · ${win.ok || 0} נכונות מתוך ${f.asked}</p></div>`;
+      ? `<div class="winner">${ava(win, 'xl')}<h1>${num(win.score)} נקודות</h1><p class="sub">${win.ok || 0} נכונות מתוך ${f.asked}${f.record ? ' · <b>שיא אישי חדש! 🎉</b>' : f.best ? ` · השיא שלך: ${num(f.best)}` : ''}</p><p class="quip">${endQuip(win.ok || 0, f.asked)}</p></div>`
+      : `<div class="winner"><div class="crown" aria-hidden="true">👑</div>${ava(win, 'xl')}<h1>${esc(win.name)} במקום הראשון!</h1><p class="sub">${num(win.score)} נקודות · ${win.ok || 0} נכונות מתוך ${f.asked}</p>${rank[1] && win.score - rank[1].score <= 300 && win.score > 0 ? '<p class="quip">איזה צמוד! זה דורש משחק חוזר.</p>' : ''}</div>`;
     return `${top(r.local ? 'משחק יחיד' : `חדר <b dir="ltr">${esc(r.code)}</b>`)}
       ${head}
       ${single ? '' : `<section class="card" aria-label="טבלה סופית"><h2 class="sec-t in">הטבלה הסופית</h2>
@@ -580,7 +591,7 @@
   }
   function sheetHowto() {
     openSheet('איך משחקים?', `<ol class="howto">
-      <li><b>פותחים חדר</b> ושולחים לחברים את הקוד או את הקישור.</li>
+      <li><b>פותחים חדר</b> ושולחים לחברים את הקוד או את הקישור. עד 12 משתתפים בחדר.</li>
       <li><b>כולם רואים את אותה שאלה</b>, וכל אחד עונה מהטלפון שלו.</li>
       <li><b>תשובה נכונה שווה נקודות.</b> מי שעונה מהר יותר מקבל יותר.</li>
       <li><b>שלוש נכונות ברצף?</b> בונוס על כל תשובה נכונה, עד שהרצף נשבר.</li>

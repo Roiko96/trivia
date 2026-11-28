@@ -220,6 +220,10 @@ button.opt:active { transform: scale(.98); }
 .joke .jl { display: block; font-size: 14px; font-weight: 800; color: var(--brand); margin-bottom: 4px; }
 @media (prefers-color-scheme: dark) { .joke .jl { color: #A9A8FF; } .joke { border-color: #A9A8FF; } }
 .joke p { font-size: 18px; font-weight: 600; }
+.joke.fct { border-color: var(--good); }
+.joke.fct .jl { color: var(--good); }
+@media (prefers-color-scheme: dark) { .joke.fct { border-color: #4CD97B; } .joke.fct .jl { color: #4CD97B; } }
+.quip { font-size: 17px; font-weight: 700; text-align: center; }
 .board { display: flex; flex-direction: column; gap: 6px; }
 .board li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 14px; background: var(--card); }
 .board li.me { box-shadow: inset 0 0 0 2.5px var(--brand); }

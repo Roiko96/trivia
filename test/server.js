@@ -264,6 +264,13 @@ async function edges() {
   assert.ok(big === 'closed' || big >= 400, 'גוף גדול מדי נדחה');
   ok('שם ריק, כינוי פוגעני, טוקן קצר, חדר שלא קיים וגוף ענק נדחים');
 
+  // עד 12 משתתפים בחדר
+  const full = await post('/api/create', { name: 'מארח', token: tok('f0') });
+  for (let i = 1; i < 12; i++) assert.strictEqual((await post('/api/join', { code: full.body.code, name: 'ש' + i, token: tok('f' + i) })).status, 200, 'שחקן ' + (i + 1));
+  const over = await post('/api/join', { code: full.body.code, name: 'שלוש עשרה', token: tok('f13') });
+  assert.strictEqual(over.status, 403); assert.ok(/12/.test(over.body.error));
+  ok('חדר מקבל 12 משתתפים, והשלושה עשר מקבל הודעה ברורה');
+
   const c = await post('/api/create', { name: '<b>רועי</b>', token: tok('h') });
   const l = listen(c.body.code, 'not-a-member-token-000000');
   await l.until((x) => x.gone && x.gone.reason === 'not-member', 3000);
@@ -307,12 +314,38 @@ async function edges() {
   ok('שאלת היום: אותה שאלה לכולם, עם תשובה נכונה מסומנת');
 }
 
+async function loadGuard() {
+  // וסת העומס: מעל התקרה, חיבור חי נוסף נדחה בנימוס וחדרים חדשים מחכים. מי שכבר משחק לא מושפע.
+  await kill();
+  await boot({ MAX_CONNS: '2' });
+  const T = [tok('g1'), tok('g2'), tok('g3')];
+  const c = await post('/api/create', { name: 'א', token: T[0] });
+  await post('/api/join', { code: c.body.code, name: 'ב', token: T[1] });
+  await post('/api/join', { code: c.body.code, name: 'ג', token: T[2] });
+  const L1 = listen(c.body.code, T[0]), L2 = listen(c.body.code, T[1]);
+  await L1.until((x) => x.state && x.state.players.filter((p) => p.online).length === 2);
+  assert.strictEqual((await fetch(B + '/api/health').then((r) => r.json())).live, 2);
+  const L3 = listen(c.body.code, T[2]);
+  await L3.until((x) => x.gone && x.gone.reason === 'server-busy', 3000, 'חיבור מעל התקרה נדחה');
+  const busy = await post('/api/create', { name: 'ד', token: tok('g4') });
+  assert.strictEqual(busy.status, 503); assert.ok(/עמוס/.test(busy.body.error));
+  assert.strictEqual((await actAs(c.body.code, T[0], 'start')).status, 200, 'מי שכבר בפנים ממשיך לשחק');
+  await L1.until((x) => x.state.phase === 'ask');
+  L2.close();
+  await L1.until((x) => x.state.players.filter((p) => p.online).length === 1);
+  const L4 = listen(c.body.code, T[2]);
+  await L4.until((x) => x.state && x.state.phase === 'ask', 3000, 'כשמתפנה מקום אפשר להתחבר');
+  [L1, L3, L4].forEach((l) => l.close());
+  ok('וסת עומס: מעל התקרה חיבורים חדשים מחכים, מי שמשחק לא מושפע, וכשמתפנה מקום נכנסים');
+}
+
 (async () => {
   try {
     await boot();
     await fullGame();
     await edges();
     await timeoutAndRestart();
+    await loadGuard();
     console.log(`server: ${n} בדיקות עברו`);
   } catch (e) {
     console.error('X ' + (e && e.stack || e));

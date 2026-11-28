@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const E = require('./public/engine.js');
-const { BANK, JOKES } = require('./public/questions.js');
+const { BANK, JOKES, FACTS } = require('./public/questions.js');
 
 const PORT = Number(process.env.PORT) || 8788;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -17,8 +17,9 @@ const STATS_FILE = path.join(DATA_DIR, 'stats.json'); // סטטיסטיקה אנ
 const QREPORTS_FILE = path.join(DATA_DIR, 'qreports.json'); // דיווחים של שחקנים על טעות בשאלה
 
 const MAX_ROOMS = Number(process.env.MAX_ROOMS || 20000); // תקרת בטיחות בלבד, לא מגבלה על הקהל
-const MAX_PLAYERS = 40;
-const MAX_STREAMS = 120;
+const MAX_PLAYERS = 12; // עד 12 משתתפים בחדר
+const MAX_STREAMS = 40; // חיבורים חיים לחדר אחד (כמה לשוניות לכל שחקן)
+const MAX_CONNS = Number(process.env.MAX_CONNS || 5000); // וסת עומס: תקרת חיבורים חיים לכל השרת. מעליה חדרים חדשים מחכים
 const ROOM_TTL = 18 * 3600e3;
 const LEAD_MS = Number(process.env.LEAD_MS || 3000); // זמן לקרוא את השאלה לפני שהתשובות נפתחות
 const REVEAL_MS = Number(process.env.REVEAL_MS || 8000);
@@ -38,6 +39,7 @@ const rooms = new Map();
 const streams = new Map();
 /** @type {Map<string, any>} code -> timeout */
 const timers = new Map();
+let totalStreams = 0; // כמה טלפונים מחוברים כרגע בלייב, בכל החדרים
 
 // ---------- helpers ----------
 const now = () => Date.now();
@@ -74,6 +76,7 @@ function publicState(room, token) {
     settings: room.settings,
     hostId: hostOf(room),
     you: me ? me.id : null,
+    max: MAX_PLAYERS,
     players: room.players.map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, color: p.color, score: p.score, streak: p.streak, ok: p.ok, online: p.conns > 0 })),
     n: room.n,
     total: room.total,
@@ -185,6 +188,8 @@ function startGame(room) {
   room.n = 0;
   room.final = null;
   room.jokes = E.shuffle(JOKES.map((_, i) => i), rnd);
+  room.facts = E.shuffle(FACTS.map((_, i) => i), rnd);
+  room.breaks = 0;
   room.players.forEach(E.resetStats);
   room.games = (room.games || 0) + 1;
   setQuestion(room);
@@ -203,9 +208,15 @@ function reveal(room) {
   }
   bumpStats(room);
   const lastQ = room.n + 1 >= room.total;
-  const joke = !lastQ && (room.n + 1) % JOKE_EVERY === 0 && room.jokes && room.jokes.length ? JOKES[room.jokes.pop()] : null;
+  // הפסקה קצרה אחרי כל שאלה שלישית: פעם בדיחה, פעם "הידעת?"
+  let joke = null, jk = null;
+  if (!lastQ && (room.n + 1) % JOKE_EVERY === 0) {
+    room.breaks = (room.breaks || 0) + 1;
+    if (room.breaks % 2 === 0 && room.facts && room.facts.length) { joke = FACTS[room.facts.pop()]; jk = 'fact'; }
+    else if (room.jokes && room.jokes.length) { joke = JOKES[room.jokes.pop()]; jk = 'joke'; }
+  }
   room.phase = 'reveal';
-  room.last = { n: room.n, id: q.id, correct: q.correct, x: q.x, counts, results, joke, nextAt: now() + REVEAL_MS + (joke ? JOKE_MS : 0), lastQ };
+  room.last = { n: room.n, id: q.id, correct: q.correct, x: q.x, counts, results, joke, jk, nextAt: now() + REVEAL_MS + (joke ? JOKE_MS : 0), lastQ };
   arm(room, room.last.nextAt, advance);
 }
 
@@ -482,7 +493,7 @@ const server = http.createServer(async (req, res) => {
   if (!direct && req.method === 'POST' && tooMany(floodLimiter, ip, 10e3, 1500)) return json(res, 429, { error: 'יותר מדי בקשות, נסו עוד רגע' });
 
   try {
-    if (p === '/api/health') return json(res, 200, { ok: true, rooms: rooms.size, questions: BANK.length });
+    if (p === '/api/health') return json(res, 200, { ok: true, rooms: rooms.size, questions: BANK.length, live: totalStreams });
 
     if (p === '/api/daily' && req.method === 'GET') {
       const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
@@ -507,7 +518,7 @@ const server = http.createServer(async (req, res) => {
       if (badName(name)) return json(res, 400, { error: 'השם הזה לא מתאים. בוחרים שם אחר' });
       if (token.length < 16) return json(res, 400, { error: 'טוקן חסר' });
       if (!direct && limited(ip)) return json(res, 429, { error: 'יותר מדי חדרים, נסו עוד רגע' });
-      if (rooms.size >= MAX_ROOMS) return json(res, 503, { error: 'השרת מלא כרגע' });
+      if (rooms.size >= MAX_ROOMS || totalStreams >= MAX_CONNS * 0.97) return json(res, 503, { error: 'השרת עמוס כרגע. מנסים שוב בעוד דקה' });
       const room = {
         code: newCode(), createdAt: now(), updatedAt: now(), ownerId: null,
         phase: 'lobby', settings: { count: 10, secs: 15, level: 'mix' },
@@ -534,7 +545,7 @@ const server = http.createServer(async (req, res) => {
       if (!me) {
         if (!name) return json(res, 400, { error: 'צריך שם' });
         if (badName(name)) return json(res, 400, { error: 'השם הזה לא מתאים. בוחרים שם אחר' });
-        if (room.players.length >= MAX_PLAYERS) return json(res, 403, { error: 'החדר מלא' });
+        if (room.players.length >= MAX_PLAYERS) return json(res, 403, { error: `החדר מלא: עד ${MAX_PLAYERS} משתתפים` });
         me = addPlayer(room, name, token);
       } else if (name && !badName(name)) {
         me.name = name;
@@ -559,6 +570,8 @@ const server = http.createServer(async (req, res) => {
         return res.end();
       }
       if ((streams.get(room.code) || new Set()).size >= MAX_STREAMS) { send(res, 'gone', { reason: 'busy' }); return res.end(); }
+      if (totalStreams >= MAX_CONNS) { send(res, 'gone', { reason: 'server-busy' }); return res.end(); }
+      totalStreams++;
       const s = { res, token };
       if (!streams.has(room.code)) streams.set(room.code, new Set());
       streams.get(room.code).add(s);
@@ -572,6 +585,7 @@ const server = http.createServer(async (req, res) => {
       }, 15000);
       req.on('close', () => {
         clearInterval(hb);
+        totalStreams = Math.max(0, totalStreams - 1);
         const set = streams.get(room.code);
         if (set) { set.delete(s); if (!set.size) streams.delete(room.code); }
         const pl = room.players.find((x) => x.token === token);

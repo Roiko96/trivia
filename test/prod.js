@@ -69,8 +69,8 @@ async function pick(page, how) {
       await pick(host, 'right');
       await pick(p2, 'wrong');
       for (const p of [host, p2]) await p.waitForSelector('.opts.done', { timeout: 20000 });
-      assert.ok((await txt(host, '.banner')).includes('נכון'));
-      assert.ok((await txt(p2, '.banner')).includes('לא הפעם'));
+      assert.strictEqual(await host.locator('.banner.good').count(), 1);
+      assert.strictEqual(await p2.locator('.banner.bad').count(), 1);
       if (qi === 0) { await shot(host, 'prod-03-reveal'); await p2.click('[data-act="react"][data-v="fire"]'); await host.waitForSelector('.floater', { timeout: 8000 }); }
       await host.click('[data-act="next"]');
     }

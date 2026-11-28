@@ -184,9 +184,9 @@ async function answerWhenOpen(page, how) {
       const a3 = await answerWhenOpen(p3, 'right');
       if (qi === 3) { /* שחקן 3 לא עונה: השעון חושף */ } else await p3.keyboard.press(String(a3.i + 1)); // מקשי 1 עד 4
       for (const p of [host, p2, p3]) await p.waitForSelector('.opts.done', { timeout: 25000 });
-      assert.ok((await txt(host, '.banner')).includes('נכון'));
-      assert.ok((await txt(p2, '.banner')).includes('לא הפעם'));
-      assert.ok((await txt(p3, '.banner')).includes(qi === 3 ? 'הזמן נגמר' : 'נכון'));
+      assert.strictEqual(await host.locator('.banner.good').count(), 1);
+      assert.strictEqual(await p2.locator('.banner.bad').count(), 1);
+      assert.strictEqual(await p3.locator(qi === 3 ? '.banner.miss' : '.banner.good').count(), 1);
       assert.strictEqual((await txt(host, '.opt.right .txt')).split('\n')[0].trim(), BY_TEXT.get(a1.q.trim()).a[0]);
       assert.strictEqual(await p2.locator('.opt.wrong').count(), 1);
       assert.ok((await txt(host, '.fact')).length > 8);
@@ -280,7 +280,7 @@ async function answerWhenOpen(page, how) {
       if (qi === 0) { await shot(solo, '19-solo-ask-notimer'); assert.strictEqual(await axe(solo, 'יחיד שאלה'), 0, 'יחיד שאלה: ' + axeIssues.join('\n')); }
       await solo.locator('.opt').nth(a.i).click();
       await solo.waitForSelector('.opts.done');
-      assert.ok((await txt(solo, '.banner')).includes(qi === 2 ? 'לא הפעם' : 'נכון'));
+      assert.strictEqual(await solo.locator(qi === 2 ? '.banner.bad' : '.banner.good').count(), 1);
       assert.strictEqual(await solo.locator('.rxbar').count(), 0);
       if (qi === 0) { await shot(solo, '20-solo-reveal'); assert.strictEqual(await axe(solo, 'יחיד חשיפה'), 0, 'יחיד חשיפה: ' + axeIssues.join('\n')); }
       await solo.click('[data-act="next"]');
@@ -323,7 +323,7 @@ async function answerWhenOpen(page, how) {
     assert.ok((await txt(solo, '.pass h1')).includes('אבא'));
     await solo.click('[data-act="ready"]');
     await solo.waitForSelector('.opts.done', { timeout: 20000 }); // לא עונה: 10 שניות והשעון חושף
-    assert.ok((await txt(solo, '.banner')).includes('הזמן נגמר'));
+    assert.strictEqual(await solo.locator('.banner.miss').count(), 1);
     ok('שני שחקנים על טלפון אחד: העברת טלפון, תורות, והשעון חושף כשלא עונים');
 
     // ---------- בלי אינטרנט: אחרי ביקור אחד, משחק יחיד עובד גם במצב טיסה ----------

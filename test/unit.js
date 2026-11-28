@@ -2,7 +2,7 @@
 'use strict';
 const assert = require('assert');
 const E = require('../public/engine.js');
-const { BANK, JOKES } = require('../public/questions.js');
+const { BANK, JOKES, FACTS } = require('../public/questions.js');
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('  V ' + name); };
@@ -130,6 +130,13 @@ t('רשימת הדמויות זהה בשרת ובדפדפן', () => {
   const grab = (f) => JSON.stringify(eval((fs.readFileSync(path.join(__dirname, '..', f), 'utf8').match(/const AVATARS = (\[[^\]]+\]);/) || [])[1]));
   assert.ok(grab('server.js').length > 100);
   assert.strictEqual(grab('server.js'), grab('public/app.js'));
+});
+
+t(`"הידעת?": ${FACTS.length} עובדות קצרות וייחודיות`, () => {
+  assert.strictEqual(new Set(FACTS).size, FACTS.length);
+  assert.ok(FACTS.length >= 20);
+  FACTS.forEach((f) => assert.ok(f.length >= 12 && f.length <= 90, 'אורך עובדה: ' + f));
+  FACTS.forEach((f) => assert.ok(!JOKES.includes(f)));
 });
 
 console.log(`unit: ${n} בדיקות עברו`);
