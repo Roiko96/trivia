@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>טריוויה - אונליין</title>
+  <meta name="description" content="טריוויה - אונליין, המשחק החברתי: פותחים חדר, שולחים קוד, וכולם עונים ביחד בלייב, כל אחד מהטלפון שלו. יש גם משחק יחיד.">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="טריוויה">
+  <meta property="og:title" content="טריוויה - אונליין">
+  <meta property="og:description" content="בואו לשחק! נכנסים מהקישור, כותבים שם, ועונים ביחד בלייב.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://trivia.roikodev.com/">
+  <meta property="og:locale" content="he_IL">
+  <meta property="og:image" content="https://trivia.roikodev.com/icons/og.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/app.css?v=2">
+</head>
+<body>
+  <a class="skip" href="#app">דילוג לתוכן</a>
+  <div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div id="net" class="net" role="status" hidden>מתחברים מחדש…</div>
+  <main id="app" tabindex="-1"></main>
+  <div id="floaters" class="floaters" aria-hidden="true"></div>
+  <div id="sheet" class="sheet-wrap" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="live" class="sr" aria-live="assertive"></div>
+  <noscript><p style="padding:24px;font:17px sans-serif">כדי לשחק צריך להפעיל JavaScript בדפדפן.</p></noscript>
+  <script src="/engine.js?v=2"></script>
+  <script src="/questions.js?v=2"></script>
+  <script src="/qrcode.js?v=2"></script>
+  <script src="/app.js?v=2"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "trivia-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "טריוויה - אונליין: משחק חברתי, חדר חי לכל הטלפונים ומשחק יחיד (PWA)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/unit.js && node test/server.js"
+  },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED"
+}

@@ -1,0 +1,385 @@
+// בדיקה מקצה לקצה בדפדפן אמיתי: שלושה "טלפונים" בחדר חי, מצב יחיד, מקלדת, וסריקת נגישות (axe) בכל מסך.
+// הרצה: PLAYWRIGHT=/path/to/playwright AXE=/path/to/axe.min.js node test/e2e.js [תיקיית צילומי מסך]
+'use strict';
+const assert = require('assert');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
+const AXE = fs.readFileSync(process.env.AXE || require.resolve('axe-core/axe.min.js'), 'utf8');
+const { BANK, JOKES } = require('../public/questions.js');
+
+const PORT = 19000 + Math.floor(Math.random() * 500);
+const B = `http://127.0.0.1:${PORT}`;
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'trivia-e2e-'));
+const SHOTS = process.argv[2] || '';
+const BY_TEXT = new Map(BANK.map((q) => [q.q, q]));
+let n = 0;
+const ok = (name) => { n++; console.log('  V ' + name); };
+const errors = [];
+const axeIssues = [];
+
+function boot() {
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    env: Object.assign({}, process.env, { PORT: String(PORT), HOST: '127.0.0.1', DATA_DIR: DATA, LEAD_MS: '1300', REVEAL_MS: '2600', JOKE_MS: '900' }), stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  return new Promise((resolve) => child.stdout.on('data', (d) => { if (/trivia on/.test(String(d))) resolve(child); }));
+}
+
+async function phone(browser, name, opt) {
+  const ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'he-IL', hasTouch: true, isMobile: true }, opt || {}));
+  const page = await ctx.newPage();
+  // 400 הוא תשובה צפויה לפעולה שנדחתה (כינוי פוגעני, למשל) ונבדק דרך ההודעה שעל המסך
+  page.on('console', (m) => { if (m.type() === 'error' && !/status of 400/.test(m.text()) && !(name === 'offline' && /ERR_INTERNET_DISCONNECTED|Failed to fetch/.test(m.text()))) errors.push(`[${name}] ${m.text()}`); });
+  page.on('pageerror', (e) => errors.push(`[${name}] ${e.message}`));
+  page.who = name;
+  return page;
+}
+async function shot(page, file) { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, file + '.png') }); }
+async function axe(page, label) {
+  // מחכים שהנפשות הכניסה יסתיימו, אחרת הניגודיות נמדדת באמצע דהייה
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect && a.effect.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+  await page.evaluate(AXE);
+  const res = await page.evaluate(async () => {
+    const r = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } });
+    return r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 3).map((x) => x.target.join(' ') + ' :: ' + (x.failureSummary || '').split('\n').slice(0, 2).join(' ')) }));
+  });
+  res.forEach((v) => axeIssues.push(`${label} · ${v.id} (${v.impact}): ${v.help}\n      ${v.nodes.join('\n      ')}`));
+  return res.length;
+}
+const txt = (page, sel) => page.locator(sel).first().innerText();
+async function answerWhenOpen(page, how) {
+  await page.waitForSelector('.opts:not(.wait):not(.done) .opt', { timeout: 15000 });
+  const q = await txt(page, '.qtext');
+  const src = BY_TEXT.get(q.trim());
+  assert.ok(src, 'שאלה לא מהמאגר: ' + q);
+  const opts = await page.locator('.opt .txt').allInnerTexts();
+  const right = opts.findIndex((o) => o.trim() === src.a[0]);
+  assert.ok(right >= 0, 'התשובה הנכונה לא מוצגת');
+  const i = how === 'right' ? right : how === 'wrong' ? (right + 1) % 4 : how;
+  return { right, i, q };
+}
+
+(async () => {
+  const server = await boot();
+  const browser = await chromium.launch();
+  try {
+    // ---------- בית ----------
+    const host = await phone(browser, 'host');
+    await host.goto(B + '/');
+    await host.waitForSelector('h1');
+    assert.strictEqual(await txt(host, 'h1'), 'טריוויה - אונליין');
+    assert.strictEqual(await host.evaluate(() => document.documentElement.dir + '/' + document.documentElement.lang), 'rtl/he');
+    assert.ok(await host.locator('.legal a[href="/privacy.html"]').count());
+    assert.ok(/roikodev\.com/.test(await txt(host, '.legal')));
+    assert.ok(/תנאי השימוש/.test(await txt(host, '.consent')));
+    await shot(host, '01-home');
+    assert.strictEqual(await axe(host, 'בית'), 0, 'בית: ' + axeIssues.join('\n'));
+    // בלי שם אי אפשר לפתוח חדר
+    await host.click('[data-act="create"]');
+    await host.waitForSelector('#toast:not([hidden])');
+    assert.ok(/שם/.test(await txt(host, '#toast')));
+    // כינוי פוגעני נחסם
+    await host.fill('#name', 'היטלר');
+    await host.click('[data-act="create"]');
+    await host.waitForFunction(() => /לא מתאים/.test(document.querySelector('#toast').textContent));
+    // הוראות: נפתח, המיקוד בפנים, Esc סוגר ומחזיר מיקוד
+    await host.focus('[data-act="howto"]');
+    await host.keyboard.press('Enter');
+    await host.waitForSelector('.sheet[role="dialog"]');
+    assert.strictEqual(await host.evaluate(() => document.querySelector('.sheet').contains(document.activeElement)), true);
+    assert.strictEqual(await axe(host, 'הוראות'), 0, 'הוראות: ' + axeIssues.join('\n'));
+    await shot(host, '02-howto');
+    for (let i = 0; i < 6; i++) { await host.keyboard.press('Tab'); assert.strictEqual(await host.evaluate(() => document.querySelector('.sheet').contains(document.activeElement)), true, 'המיקוד ברח מהחלון'); }
+    await host.keyboard.press('Escape');
+    await host.waitForSelector('#sheet', { state: 'hidden' });
+    assert.strictEqual(await host.evaluate(() => document.activeElement.dataset.act), 'howto');
+    ok('בית: כותרת, עברית מימין לשמאל, קישורים משפטיים, שם חובה, כינוי פוגעני נחסם, חלון הוראות נגיש');
+
+    // ---------- פתיחת חדר והצטרפות ----------
+    await host.fill('#name', 'רועי');
+    await host.keyboard.press('Enter');
+    await host.waitForSelector('.code');
+    const code = (await txt(host, '.code')).trim();
+    assert.ok(/^[A-Z]{4}$/.test(code));
+    assert.ok(host.url().endsWith('/' + code));
+    const p2 = await phone(browser, 'p2', { colorScheme: 'dark' });
+    await p2.goto(B + '/' + code); // נכנס מהקישור
+    await p2.waitForSelector('.invite');
+    assert.ok((await txt(p2, '.invite')).includes(code));
+    assert.strictEqual(await axe(p2, 'הזמנה (כהה)'), 0, 'הזמנה: ' + axeIssues.join('\n'));
+    await shot(p2, '03-invite-dark');
+    await p2.fill('#name', 'דנה');
+    await p2.click('[data-act="join-invite"]');
+    await p2.waitForSelector('.waitcard');
+    const p3 = await phone(browser, 'p3', { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
+    await p3.goto(B + '/');
+    await p3.fill('#name', 'יוסי');
+    await p3.fill('#code', code.toLowerCase());
+    assert.strictEqual(await p3.inputValue('#code'), code, 'הקוד הופך לאותיות גדולות');
+    await p3.keyboard.press('Enter');
+    await p3.waitForSelector('.waitcard');
+    await host.waitForFunction(() => document.querySelectorAll('.plist li').length === 3);
+    assert.ok((await txt(p2, '.waitcard')).includes('רועי'));
+    await shot(host, '04-lobby');
+    await shot(p2, '05-lobby-guest-dark');
+    assert.strictEqual(await axe(host, 'לובי מארח'), 0, 'לובי: ' + axeIssues.join('\n'));
+    assert.strictEqual(await axe(p2, 'לובי אורח (כהה)'), 0, 'לובי אורח: ' + axeIssues.join('\n'));
+    // QR, החלפת דמות, רשימת שחקנים
+    await host.click('[data-act="qr"]');
+    await host.waitForSelector('.qr svg');
+    assert.strictEqual(await axe(host, 'QR'), 0, 'QR: ' + axeIssues.join('\n'));
+    await host.keyboard.press('Escape');
+    await p2.click('[data-act="avatar"]');
+    await p2.waitForSelector('.avgrid');
+    assert.strictEqual(await p2.locator('.avb:disabled').count(), 2, 'דמויות של אחרים תפוסות');
+    assert.strictEqual(await axe(p2, 'דמויות (כהה)'), 0, 'דמויות: ' + axeIssues.join('\n'));
+    await shot(p2, '06-avatars-dark');
+    await p2.locator('.avb:not(:disabled):not(.on)').first().click();
+    await p2.waitForSelector('#sheet', { state: 'hidden' });
+    await host.click('[data-act="players"]');
+    await host.waitForSelector('.plist.rows');
+    assert.strictEqual(await host.locator('[data-act="kick"]').count(), 2);
+    assert.strictEqual(await host.locator('[data-act="report"]').count(), 2);
+    assert.strictEqual(await axe(host, 'שחקנים'), 0, 'שחקנים: ' + axeIssues.join('\n'));
+    await shot(host, '07-players');
+    await host.locator('[data-act="report"]').first().click();
+    await host.waitForFunction(() => /הדיווח התקבל/.test(document.querySelector('#toast').textContent));
+    // הגדרות: המיקוד נשאר על הכפתור אחרי עדכון מהשרת
+    await host.focus('[data-fid="set-count-5"]');
+    await host.keyboard.press('Enter');
+    await host.waitForSelector('[data-fid="set-count-5"].on');
+    assert.strictEqual(await host.evaluate(() => document.activeElement.dataset.fid), 'set-count-5', 'המיקוד נשמר אחרי עדכון');
+    await p2.waitForFunction(() => /5 שאלות/.test(document.querySelector('.waitcard').textContent));
+    ok('חדר: פתיחה, כניסה מקישור ומקוד, שלושה שחקנים בלייב, QR, דמויות, דיווח, הגדרות מתעדכנות אצל כולם');
+
+    // ---------- משחק ----------
+    await host.click('[data-act="start"]');
+    let sawJoke = false, sawBonus = false;
+    for (let qi = 0; qi < 5; qi++) {
+      for (const p of [host, p2, p3]) await p.waitForFunction((k) => document.querySelector('.top .mid') && document.querySelector('.top .mid').textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('.qtext'), qi + 1, { timeout: 15000 });
+      if (qi === 0) {
+        // בזמן הקריאה אי אפשר לענות
+        assert.ok(await host.locator('.opts.wait').count(), 'התשובות נעולות בזמן הקריאה');
+        await host.locator('.opt').first().click();
+        assert.strictEqual(await host.locator('.opt.picked').count(), 0);
+        assert.ok(!/correct/.test(await host.content()), 'התשובה לא נמצאת בדף');
+        await shot(host, '08-ask-reading');
+      }
+      const a1 = await answerWhenOpen(host, 'right');
+      if (qi === 0) {
+        assert.strictEqual(await axe(host, 'שאלה'), 0, 'שאלה: ' + axeIssues.join('\n'));
+        assert.strictEqual(await axe(p2, 'שאלה (כהה)'), 0, 'שאלה כהה: ' + axeIssues.join('\n'));
+        assert.strictEqual(await axe(p3, 'שאלה (מחשב)'), 0, 'שאלה מחשב: ' + axeIssues.join('\n'));
+        await shot(host, '09-ask');
+        await shot(p2, '10-ask-dark');
+        await shot(p3, '11-ask-desktop');
+      }
+      await host.locator('.opt').nth(a1.i).click();
+      await host.waitForSelector('.opt.picked');
+      if (qi === 0) { assert.ok(/ננעלה/.test(await txt(host, '#status'))); await shot(host, '12-ask-picked'); }
+      const a2 = await answerWhenOpen(p2, 'wrong');
+      await p2.locator('.opt').nth(a2.i).click();
+      const a3 = await answerWhenOpen(p3, 'right');
+      if (qi === 3) { /* שחקן 3 לא עונה: השעון חושף */ } else await p3.keyboard.press(String(a3.i + 1)); // מקשי 1 עד 4
+      for (const p of [host, p2, p3]) await p.waitForSelector('.opts.done', { timeout: 25000 });
+      assert.ok((await txt(host, '.banner')).includes('נכון'));
+      assert.ok((await txt(p2, '.banner')).includes('לא הפעם'));
+      assert.ok((await txt(p3, '.banner')).includes(qi === 3 ? 'הזמן נגמר' : 'נכון'));
+      assert.strictEqual((await txt(host, '.opt.right .txt')).split('\n')[0].trim(), BY_TEXT.get(a1.q.trim()).a[0]);
+      assert.strictEqual(await p2.locator('.opt.wrong').count(), 1);
+      assert.ok((await txt(host, '.fact')).length > 8);
+      assert.strictEqual(await host.locator('.board li').count(), 3);
+      if (await host.locator('.joke').count()) { sawJoke = true; assert.ok(JOKES.includes((await txt(host, '.joke p')).trim())); await shot(host, '14-reveal-joke'); }
+      if (await host.locator('.bonus').count()) sawBonus = true;
+      if (qi === 0) {
+        assert.strictEqual(await axe(host, 'חשיפה נכון'), 0, 'חשיפה: ' + axeIssues.join('\n'));
+        assert.strictEqual(await axe(p2, 'חשיפה טעות (כהה)'), 0, 'חשיפה כהה: ' + axeIssues.join('\n'));
+        await shot(host, '13-reveal-right');
+        await shot(p2, '13-reveal-wrong-dark');
+        assert.ok(/התשובה הנכונה/.test(await p2.evaluate(() => document.querySelector('#live').textContent)), 'קורא מסך שומע את התשובה');
+        // תגובה מגיעה לכולם עם השם
+        await p2.click('[data-act="react"][data-v="laugh"]');
+        await host.waitForSelector('.floater');
+        assert.ok((await txt(host, '.floater .fn')).includes('דנה'));
+      }
+      if (qi === 1) await host.click('[data-act="next"]'); // המארח מדלג קדימה
+    }
+    assert.ok(sawJoke, 'בדיחה אחרי השאלה השלישית');
+    assert.ok(sawBonus, 'בונוס רצף הוצג');
+    for (const p of [host, p2, p3]) await p.waitForSelector('.winner', { timeout: 15000 });
+    assert.ok((await txt(host, '.winner h1')).includes('רועי'));
+    assert.strictEqual(await host.locator('.board.final li').count(), 3);
+    assert.ok((await txt(host, '.titles')).includes('בלי טעות אחת'));
+    assert.ok((await txt(host, '.titles')).includes('ניחוש אמיץ'));
+    const scores = await host.locator('.board.final .sc').allInnerTexts();
+    const nums = scores.map((s) => Number(s.replace(/[^\d]/g, '')));
+    assert.ok(nums[0] >= 3000 && nums[0] > nums[1] && nums[2] === 0, 'טבלה ממוינת: ' + nums);
+    await shot(host, '15-end');
+    await shot(p2, '16-end-dark');
+    await shot(p3, '17-end-desktop');
+    assert.strictEqual(await axe(host, 'סיום'), 0, 'סיום: ' + axeIssues.join('\n'));
+    assert.strictEqual(await axe(p2, 'סיום (כהה)'), 0, 'סיום כהה: ' + axeIssues.join('\n'));
+    assert.strictEqual(await p2.locator('[data-act="start"]').count(), 0, 'רק המארח פותח משחק נוסף');
+    ok('משחק חי של 5 שאלות בשלושה מסכים: נעילה בזמן קריאה, מקלדת, מי שלא ענה, חשיפה, בדיחה, בונוס, טבלה ותארים');
+
+    // ---------- רענון באמצע, משחק נוסף, יציאה ----------
+    await host.click('[data-act="start"]');
+    await p2.waitForSelector('.qtext', { timeout: 15000 });
+    await p2.reload();
+    await p2.waitForSelector('.qtext, .opts.done', { timeout: 15000 });
+    assert.ok((await txt(p2, '.top .mid')).includes('מתוך 5'), 'אחרי רענון חוזרים לאותו משחק');
+    await host.click('[data-act="leave"]');
+    await host.waitForSelector('.sheet');
+    assert.strictEqual(await axe(host, 'יציאה'), 0, 'יציאה: ' + axeIssues.join('\n'));
+    await host.click('[data-act="leave-yes"]');
+    await host.waitForSelector('.hero');
+    assert.strictEqual(new URL(host.url()).pathname, '/');
+    await p3.waitForFunction(() => !document.querySelector('.tagc') || true);
+    // אורח נשאר והופך למארח: יכול לדלג
+    await p2.waitForSelector('.opts.done', { timeout: 30000 });
+    await p2.waitForSelector('[data-act="next"]', { timeout: 5000 });
+    ok('רענון דף באמצע משחק מחזיר לאותה שאלה, וכשהמארח יוצא שחקן אחר ממשיך לנהל');
+    await p2.close(); await p3.close();
+
+    // ---------- משחק יחיד ----------
+    const solo = await phone(browser, 'solo');
+    await solo.goto(B + '/');
+    await solo.click('[data-act="solo"]');
+    await solo.waitForSelector('[data-solo-name]');
+    assert.strictEqual(await axe(solo, 'הגדרות משחק יחיד'), 0, 'יחיד: ' + axeIssues.join('\n'));
+    await shot(solo, '18-solo-setup');
+    await solo.fill('#sn0', 'נועה');
+    await solo.click('[data-fid="set-count-5"]');
+    assert.strictEqual(await solo.inputValue('#sn0'), 'נועה', 'השם נשמר כשמשנים הגדרה');
+    await solo.click('[data-fid="set-secs-0"]'); // בלי שעון
+    await solo.click('[data-act="solo-start"]');
+    // כפתור "אחורה" של הטלפון באמצע משחק: שואל לפני שיוצאים, ו"אחורה" נוסף רק סוגר את השאלה
+    await solo.waitForSelector('.qtext');
+    await solo.evaluate(() => history.back());
+    await solo.waitForSelector('.sheet [data-act="leave-yes"]');
+    await solo.evaluate(() => history.back());
+    await solo.waitForSelector('#sheet', { state: 'hidden' });
+    assert.ok(await solo.locator('.qtext').count(), 'נשארים במשחק אחרי "אחורה"');
+    // השתקה: הכפתור מתחלף, וההעדפה נשמרת
+    assert.strictEqual(await solo.getAttribute('[data-act="mute"]', 'aria-pressed'), 'true');
+    await solo.click('[data-act="mute"]');
+    assert.strictEqual(await solo.getAttribute('[data-act="mute"]', 'aria-pressed'), 'false');
+    assert.strictEqual(await solo.evaluate(() => localStorage.getItem('trv_mute')), '1');
+    await solo.click('[data-act="mute"]');
+    assert.strictEqual(await solo.evaluate(() => localStorage.getItem('trv_mute')), '0');
+    for (let qi = 0; qi < 5; qi++) {
+      await solo.waitForFunction((k) => document.querySelector('.top .mid').textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('.qtext'), qi + 1);
+      assert.strictEqual(await solo.locator('#timer').isHidden(), true, 'בלי שעון אין שעון');
+      const a = await answerWhenOpen(solo, qi === 2 ? 'wrong' : 'right');
+      if (qi === 0) { await shot(solo, '19-solo-ask-notimer'); assert.strictEqual(await axe(solo, 'יחיד שאלה'), 0, 'יחיד שאלה: ' + axeIssues.join('\n')); }
+      await solo.locator('.opt').nth(a.i).click();
+      await solo.waitForSelector('.opts.done');
+      assert.ok((await txt(solo, '.banner')).includes(qi === 2 ? 'לא הפעם' : 'נכון'));
+      assert.strictEqual(await solo.locator('.rxbar').count(), 0);
+      if (qi === 0) { await shot(solo, '20-solo-reveal'); assert.strictEqual(await axe(solo, 'יחיד חשיפה'), 0, 'יחיד חשיפה: ' + axeIssues.join('\n')); }
+      await solo.click('[data-act="next"]');
+    }
+    await solo.waitForSelector('.winner');
+    assert.ok((await txt(solo, '.winner h1')).includes('2,400'), 'ארבע נכונות בלי שעון: 2,400 · ' + await txt(solo, '.winner h1'));
+    assert.ok((await txt(solo, '.winner')).includes('4 נכונות מתוך 5'));
+    assert.ok((await txt(solo, '.winner')).includes('שיא אישי חדש'));
+    await shot(solo, '21-solo-end');
+    assert.strictEqual(await axe(solo, 'יחיד סיום'), 0, 'יחיד סיום: ' + axeIssues.join('\n'));
+    // שאלות לא חוזרות במשחק הבא
+    const seen1 = await solo.evaluate(() => JSON.parse(localStorage.getItem('trv_seen')));
+    assert.strictEqual(seen1.length, 5);
+    await solo.click('[data-act="start"]');
+    await solo.waitForSelector('.qtext');
+    const seen2 = await solo.evaluate(() => JSON.parse(localStorage.getItem('trv_seen')));
+    assert.strictEqual(new Set(seen2).size, 10, 'משחק שני מביא חמש שאלות חדשות');
+    ok('משחק יחיד בלי שעון: 5 שאלות, ניקוד, שיא אישי, שאלות שלא חוזרות, כפתור אחורה והשתקה');
+
+    // שני שחקנים על טלפון אחד, עם שעון: מעבירים טלפון, ומי שלא עונה מפסיד את התור
+    await solo.click('[data-act="leave"]'); await solo.click('[data-act="leave-yes"]');
+    await solo.click('[data-act="solo"]');
+    await solo.click('[data-act="solo-add"]');
+    await solo.fill('#sn1', 'אבא');
+    await solo.click('[data-fid="set-secs-10"]');
+    assert.strictEqual(await solo.locator('[data-fid="set-count-15"]').count(), 0, 'בכמה שחקנים עד 10 שאלות לכל אחד');
+    await solo.click('[data-act="solo-start"]');
+    await solo.waitForSelector('.pass');
+    assert.ok((await txt(solo, '.pass h1')).includes('נועה'));
+    assert.strictEqual(await axe(solo, 'העברת טלפון'), 0, 'העברה: ' + axeIssues.join('\n'));
+    await shot(solo, '22-solo-pass');
+    await solo.click('[data-act="ready"]');
+    await solo.waitForSelector('.turn');
+    const sa = await answerWhenOpen(solo, 'right');
+    await solo.locator('.opt').nth(sa.i).click();
+    await solo.waitForSelector('.opts.done');
+    assert.strictEqual(await solo.locator('.board li').count(), 2);
+    await solo.click('[data-act="next"]');
+    await solo.waitForSelector('.pass');
+    assert.ok((await txt(solo, '.pass h1')).includes('אבא'));
+    await solo.click('[data-act="ready"]');
+    await solo.waitForSelector('.opts.done', { timeout: 20000 }); // לא עונה: 10 שניות והשעון חושף
+    assert.ok((await txt(solo, '.banner')).includes('הזמן נגמר'));
+    ok('שני שחקנים על טלפון אחד: העברת טלפון, תורות, והשעון חושף כשלא עונים');
+
+    // ---------- בלי אינטרנט: אחרי ביקור אחד, משחק יחיד עובד גם במצב טיסה ----------
+    const off = await phone(browser, 'offline');
+    await off.goto(B + '/');
+    await off.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; for (let i = 0; i < 50 && !navigator.serviceWorker.controller; i++) await new Promise((r) => setTimeout(r, 100)); });
+    await off.waitForFunction(async () => (await caches.keys()).length > 0 && (await (await caches.open((await caches.keys())[0])).keys()).length >= 10, null, { timeout: 15000 });
+    await off.context().setOffline(true);
+    await off.reload();
+    await off.waitForSelector('.hero');
+    await off.click('[data-act="solo"]');
+    await off.fill('#sn0', 'טיסה');
+    await off.click('[data-fid="set-count-5"]');
+    await off.click('[data-act="solo-start"]');
+    const oa = await answerWhenOpen(off, 'right');
+    await off.locator('.opt').nth(oa.i).click();
+    await off.waitForSelector('.banner.good');
+    // חדר חי בלי אינטרנט: הודעה ברורה, לא מסך תקוע
+    await off.click('[data-act="leave"]'); await off.click('[data-act="leave-yes"]');
+    await off.fill('#name', 'טיסה');
+    await off.click('[data-act="create"]');
+    await off.waitForFunction(() => /אין חיבור/.test(document.querySelector('#toast').textContent));
+    await off.context().setOffline(false);
+    await off.close();
+    ok('בלי אינטרנט: האתר נפתח מהמטמון, משחק יחיד עובד, ופתיחת חדר מציגה הודעה ברורה');
+
+    // ---------- דפים משפטיים ----------
+    for (const [f, h] of [['privacy', 'מדיניות פרטיות'], ['terms', 'תנאי שימוש'], ['accessibility', 'הצהרת נגישות']]) {
+      await solo.goto(`${B}/${f}.html`);
+      assert.strictEqual(await txt(solo, 'h1'), h);
+      assert.strictEqual(await axe(solo, f), 0, f + ': ' + axeIssues.join('\n'));
+      assert.ok((await solo.content()).includes('support@roikodev.com'));
+    }
+    await shot(solo, '23-accessibility-page');
+    ok('דפי פרטיות, תנאים והצהרת נגישות נטענים ועוברים סריקה');
+
+    // ---------- מקלדת בלבד בעמוד הראשי ----------
+    const kb = await phone(browser, 'kb', { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
+    await kb.goto(B + '/');
+    const seen = [];
+    for (let i = 0; i < 16; i++) { await kb.keyboard.press('Tab'); const f = await kb.evaluate(() => { const a = document.activeElement; if (a === document.body) return ''; const st = getComputedStyle(a); return (a.dataset.fid || a.getAttribute('href') || a.className) + '|' + (st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2 ? 'ring' : 'no-ring'); }); if (f) seen.push(f); }
+    for (const want of ['#app', 'name', 'create', 'code', 'join', 'solo', 'howto', 'share-site', '/terms.html', '/privacy.html', '/accessibility.html']) assert.ok(seen.some((s) => s.startsWith(want + '|')), 'לא הגעתי במקלדת אל: ' + want + ' · ' + seen.join(', '));
+    assert.ok(seen.every((s) => s.endsWith('|ring')), 'כל מה שמקבל מיקוד מסומן: ' + seen.filter((s) => !s.endsWith('|ring')).join(', '));
+    // הגדלה: 200% (מסך צר של 640) בלי גלילה אופקית
+    await kb.setViewportSize({ width: 320, height: 640 });
+    assert.ok(await kb.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'אין גלילה אופקית ברוחב 320');
+    assert.ok(!/user-scalable|maximum-scale/.test(await kb.evaluate(() => document.querySelector('meta[name=viewport]').content)), 'אין חסימת הגדלה');
+    await shot(kb, '24-home-320');
+    ok('מקלדת בלבד: מגיעים לכל הפקדים, המיקוד מסומן, אין חסימת הגדלה ואין גלילה אופקית ברוחב 320');
+
+    assert.deepStrictEqual(errors, [], 'שגיאות בקונסול:\n' + errors.join('\n'));
+    ok('אין שגיאות בקונסול ואין הפרות CSP בכל המסכים');
+    console.log(`e2e: ${n} בדיקות עברו · סריקות axe נקיות`);
+  } catch (e) {
+    console.error('X ' + (e && e.stack || e));
+    if (errors.length) console.error('console errors:\n' + errors.join('\n'));
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+    await new Promise((r) => { server.on('exit', r); server.kill('SIGTERM'); });
+    fs.rmSync(DATA, { recursive: true, force: true });
+  }
+})();
