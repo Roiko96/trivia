@@ -4,7 +4,7 @@
 # לא נוגע במשחק שרץ בשרת, לא ב-nginx ולא באפליקציות אחרות. עובד רק בתיקייה /srv/trivia-app.
 # הרצה חוזרת בטוחה: build שכבר נשלח לא נשלח שוב.
 trivia10_run() {
-  local C=ce4e52885eb6d16540b544c7aef691950ac2b75e APPJSON_SHA=e2025e600dd9ffeac5f18fc21841f3a7c2dc9bc0b5628d411f2d888bedfa89ae
+  local C=45f9739f762c1f07a233e20bb3d09964e8e672a3 APPJSON_SHA=e2025e600dd9ffeac5f18fc21841f3a7c2dc9bc0b5628d411f2d888bedfa89ae
   local APP=${TRIVIA_APP:-/srv/trivia-app} PORT=${TRIVIA_PORT:-8788} REPO=${TRIVIA_REPO:-https://github.com/Roiko96/trivia.git}
   local LOG=/root/trivia10.log M WHO PID OLDPID GOT N1 N2 N3 R AST AURL IST RC=9 SENT_A SENT_I i H V
   M=$APP/mobile; : > "$LOG"
