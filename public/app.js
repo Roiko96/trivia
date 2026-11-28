@@ -27,6 +27,8 @@
   const COUNT_OPTS = E.COUNTS.map((v) => [v, String(v)]);
   const SECS_OPTS = E.SECS.map((v) => [v, String(v)]);
   const LEVEL_OPTS = [['mix', 'מעורב'], ['easy', 'קל, למשפחה']];
+  const PACK_OPTS = [['all', 'הכול'], ['hag', 'חגים ומסורת'], ['party', 'מסיבה'], ['il', 'ישראל']];
+  const packName = (p) => (PACK_OPTS.find((x) => x[0] === p) || PACK_OPTS[0])[1];
   const SITE = 'טריוויה - אונליין';
   const OK_WORDS = ['נכון!', 'בול!', 'יש!', 'מדויק!', 'יפה מאוד!', 'איזה ראש!', 'פגיעה בול!'];
   const BAD_WORDS = ['לא הפעם', 'אופס', 'כמעט', 'זה לא זה', 'פספוס קטן', 'ניחוש אמיץ', 'בפעם הבאה'];
@@ -47,7 +49,8 @@
     painted: false,
     name: LS.get('trv_name', ''),
     token: LS.get('trv_token', ''),
-    solo: Object.assign({ names: [''], count: 10, secs: 15, level: 'mix' }, LS.json('trv_solo', {})),
+    solo: Object.assign({ names: [''], count: 10, secs: 15, level: 'mix', pack: 'all' }, LS.json('trv_solo', {})),
+    daily: null, // שאלת היום, אם הצלחנו להביא אותה מהשרת
     busy: false,
   };
   if (S.token.length < 16) { S.token = randToken(); LS.set('trv_token', S.token); }
@@ -57,6 +60,7 @@
   if (!E.COUNTS.includes(S.solo.count)) S.solo.count = 10;
   if (S.solo.secs !== 0 && !E.SECS.includes(S.solo.secs)) S.solo.secs = 15;
   if (!E.LEVELS.includes(S.solo.level)) S.solo.level = 'mix';
+  if (!E.PACK_KEYS.includes(S.solo.pack)) S.solo.pack = 'all';
 
   // ---------- צלילים: סינתזה קצרה בדפדפן, בלי קבצים. אפשר להשתיק, וההעדפה נשמרת ----------
   const Snd = {
@@ -254,7 +258,7 @@
       const players = cfg.names.map((name, i) => { const p = { id: 'p' + i, name, avatar: AVATARS[(first + i * 7) % AVATARS.length], color: COLORS[i % COLORS.length], online: true }; E.resetStats(p); return p; });
       const total = cfg.count * players.length;
       const seen = LS.json('trv_seen', []);
-      const picked = E.pickQuestions(BANK, { count: total, level: cfg.level, used: seen }, rnd);
+      const picked = E.pickQuestions(BANK, { count: total, level: cfg.level, pack: cfg.pack, used: seen }, rnd);
       const ids = picked.list.map((q) => q.id);
       LS.set('trv_seen', JSON.stringify((picked.reset ? [] : seen).concat(ids).slice(-BANK.length)));
       this.g = { players, cfg, list: picked.list, n: 0, total, per: cfg.count, phase: 'lobby', q: null, last: null, final: null, jokes: E.shuffle(JOKES.map((_, i) => i), rnd), facts: E.shuffle(FACTS.map((_, i) => i), rnd), breaks: 0 };
@@ -307,7 +311,7 @@
       g.phase = 'end'; g.q = null; g.last = null;
       g.final = { asked: g.per, titles: E.titles(g.players, g.per) };
       if (g.players.length === 1) {
-        const k = `trv_best_${g.cfg.count}_${g.cfg.secs}_${g.cfg.level}`;
+        const k = `trv_best_${g.cfg.count}_${g.cfg.secs}_${g.cfg.level}${g.cfg.pack && g.cfg.pack !== 'all' ? '_' + g.cfg.pack : ''}`;
         const best = Number(LS.get(k, 0)) || 0;
         g.final.best = best; g.final.record = g.players[0].score > best && g.players[0].score > 0;
         if (g.final.record) LS.set(k, String(g.players[0].score));
@@ -321,7 +325,7 @@
       onState({
         local: true, code: '', phase: g.phase, settings: g.cfg, hostId: cur.id, you: cur.id,
         players: g.players.map((p) => Object.assign({}, p)), n: g.n, total: g.total,
-        q: showQ ? { text: g.q.text, opts: g.q.opts, startsAt: g.q.startsAt, endsAt: g.q.endsAt, answered: [], mine: g.q.mine } : null,
+        q: showQ ? { text: g.q.text, opts: g.q.opts, img: g.q.img, startsAt: g.q.startsAt, endsAt: g.q.endsAt, answered: [], mine: g.q.mine } : null,
         reveal: g.phase === 'reveal' ? g.last : null, final: g.phase === 'end' ? g.final : null, ts: Date.now(),
       });
     },
@@ -335,6 +339,8 @@
     return `<div class="set" role="group" aria-label="${label}"><div class="set-l">${label}</div><div class="pills">${opts.map(([v, t]) => `<button class="pill${v === cur ? ' on' : ''}" data-act="set" data-k="${k}" data-v="${v}" data-fid="set-${k}-${v}" aria-pressed="${v === cur}">${t}</button>`).join('')}</div>${extra}</div>`;
   }
   const levelName = (l) => (l === 'easy' ? 'קל' : 'מעורב');
+  // ציור לשאלה (דגלים): מלבנים ועיגולים בלבד, מצוירים כאן בלי קובצי תמונה
+  const qimg = (g) => (g && Array.isArray(g.s) ? `<div class="qimg" role="img" aria-label="${esc(g.alt)}"><svg viewBox="0 0 ${Number(g.w)} ${Number(g.h)}" style="aspect-ratio:${Number(g.w)}/${Number(g.h)}" aria-hidden="true" focusable="false">${g.s.map((x) => (x[0] === 'c' ? `<circle cx="${Number(x[1])}" cy="${Number(x[2])}" r="${Number(x[3])}" fill="${esc(x[4])}"/>` : `<rect x="${Number(x[1])}" y="${Number(x[2])}" width="${Number(x[3])}" height="${Number(x[4])}" fill="${esc(x[5])}"/>`)).join('')}</svg></div>` : '');
 
   function vHome() {
     const saved = LS.get('trv_room', '');
@@ -365,8 +371,25 @@
         <button class="btn gray small" data-act="howto" data-fid="howto"><span aria-hidden="true">📖</span> הוראות</button>
         <button class="btn gray small" data-act="share-site" data-fid="share-site"><span aria-hidden="true">📲</span> שיתוף</button>
       </div>`}
+      ${invited ? '' : vDaily()}
       <p class="consent">בכניסה למשחק מסכימים ל<a href="/terms.html">תנאי השימוש</a> ול<a href="/privacy.html">מדיניות הפרטיות</a>.</p>
       ${legal()}`;
+  }
+
+  // שאלת היום: אותה שאלה לכולם, פעם ביום. התשובה נשמרת בדפדפן, יחד עם רצף הימים
+  function vDaily() {
+    const d = S.daily; if (!d) return '';
+    const st = LS.json('trv_daily', {});
+    const mine = st.date === d.date ? st.pick : null;
+    const streak = st.date === d.date ? st.streak || 0 : 0;
+    return `<section class="card daily" aria-label="שאלת היום">
+      <div class="sec-h"><h2><span aria-hidden="true">📅</span> שאלת היום</h2>${streak > 1 ? `<span class="tagc me">רצף של ${streak} ימים 🔥</span>` : ''}</div>
+      <p class="dq">${esc(d.text)}</p>
+      <div class="dopts" role="group" aria-label="תשובות לשאלת היום">${d.opts.map((o, i) => (mine == null
+    ? `<button class="dopt" data-act="daily" data-v="${i}" data-fid="daily${i}">${esc(o)}</button>`
+    : `<div class="dopt${i === d.correct ? ' right' : i === mine ? ' wrong' : ' dim'}">${i === d.correct ? '<span aria-hidden="true">✓ </span>' : i === mine ? '<span aria-hidden="true">✗ </span>' : ''}${esc(o)}${i === d.correct ? '<span class="sr"> · התשובה הנכונה</span>' : ''}${i === mine ? '<span class="sr"> · התשובה שלך</span>' : ''}</div>`)).join('')}</div>
+      ${mine == null ? '' : `<p class="dx">${mine === d.correct ? 'נכון! ' : ''}${esc(d.x)}</p><p class="hint">מחר מחכה כאן שאלה חדשה.</p>`}
+    </section>`;
   }
 
   function vSoloSetup() {
@@ -386,6 +409,7 @@
         ${pills(many ? 'שאלות לכל שחקן' : 'מספר שאלות', 'count', COUNT_OPTS.filter(([v]) => !many || v <= 10), c.count)}
         ${pills('שניות לשאלה', 'secs', SECS_OPTS.concat([[0, 'בלי שעון']]), c.secs)}
         ${pills('רמה', 'level', LEVEL_OPTS, c.level)}
+        ${pills('חבילת שאלות', 'pack', PACK_OPTS, c.pack)}
       </section>
       <button class="btn primary" data-act="solo-start" data-fid="solo-start">מתחילים ▶</button>`;
   }
@@ -414,10 +438,11 @@
         ${pills('מספר שאלות', 'count', COUNT_OPTS, s.count)}
         ${pills('שניות לשאלה', 'secs', SECS_OPTS, s.secs)}
         ${pills('רמה', 'level', LEVEL_OPTS, s.level)}
+        ${pills('חבילת שאלות', 'pack', PACK_OPTS, s.pack || 'all')}
       </section>
       <button class="btn primary" data-act="start" data-fid="start">מתחילים ▶</button>
       ${r.players.length < 2 ? '<p class="hint">אפשר להתחיל גם לבד, אבל עם חברים זה יותר כיף.</p>' : ''}`
-    : `<div class="card waitcard"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><p>מחכים ש<b>${esc(hostP ? hostP.name : 'המארח')}</b> יתחיל את המשחק</p><p class="hint">${s.count} שאלות · ${s.secs} שניות לשאלה · ${levelName(s.level)}</p></div>`}`;
+    : `<div class="card waitcard"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div><p>מחכים ש<b>${esc(hostP ? hostP.name : 'המארח')}</b> יתחיל את המשחק</p><p class="hint">${s.count} שאלות · ${s.secs} שניות לשאלה · ${levelName(s.level)}${s.pack && s.pack !== 'all' ? ' · ' + packName(s.pack) : ''}</p></div>`}`;
   }
 
   function vPass(r) {
@@ -438,6 +463,7 @@
     return `${top(`שאלה ${r.n + 1} מתוך ${r.total}`, `<span class="chip" aria-label="הניקוד שלך: ${num(me.score)}">${num(me.score)}</span>`)}
       ${r.local && r.players.length > 1 ? `<div class="turn">${ava(me)} התור של <b>${esc(me.name)}</b></div>` : ''}
       <div class="timer" id="timer"${q.endsAt ? '' : ' hidden'}><div class="bar" aria-hidden="true"><i id="tbar"></i></div><div class="tnum" id="tnum" role="timer" aria-label="שניות שנשארו"></div></div>
+      ${qimg(q.img)}
       <h1 class="qtext">${esc(q.text)}</h1>
       <div class="opts" role="group" aria-label="תשובות">${q.opts.map((o, i) => `<button class="opt o${i}${picked === i ? ' picked' : ''}${picked != null && picked !== i ? ' dim' : ''}" data-act="answer" data-v="${i}" data-fid="opt${i}" aria-pressed="${picked === i}"><span class="key" aria-hidden="true">${KEYS[i]}</span><span class="txt">${esc(o)}</span></button>`).join('')}</div>
       <p class="status" id="status"></p>`;
@@ -470,6 +496,7 @@
       ${r.local && multi ? `<div class="turn">${ava(me)} <b>${esc(me.name)}</b></div>` : ''}
       <h1 class="sr">התשובה לשאלה ${r.n + 1}</h1>
       ${banner}
+      ${qimg(q.img)}
       <p class="qsmall">${esc(q.text)}</p>
       <ul class="opts done">${q.opts.map((o, i) => {
     const right = i === v.correct, mine = res.c === i;
@@ -626,6 +653,19 @@
 
   const ACTS = {
     close: () => closeSheet(),
+    daily: (v) => {
+      const d = S.daily; if (!d) return;
+      const st = LS.json('trv_daily', {});
+      if (st.date === d.date) return;
+      const pick = Number(v), ok = pick === d.correct;
+      // רצף: עוד יום ברצף רק אם ענינו נכון גם אתמול
+      const y = new Date(new Date(d.date + 'T12:00:00Z').getTime() - 864e5).toISOString().slice(0, 10);
+      const streak = ok ? (st.date === y && st.ok ? (st.streak || 0) + 1 : 1) : 0;
+      LS.set('trv_daily', JSON.stringify({ date: d.date, pick, ok, streak }));
+      vibrate(ok ? 30 : [50, 40, 50]); Snd.play(ok ? 'ok' : 'bad');
+      announce(ok ? `נכון! ${d.x}` : `לא נכון. התשובה הנכונה: ${d.opts[d.correct]}. ${d.x}`);
+      render();
+    },
     create: () => enterRoom('', true),
     join: () => {
       const code = ($('#code').value || '').trim().toUpperCase();
@@ -649,11 +689,11 @@
       if (!many && names[0] !== 'אני') { S.name = names[0]; LS.set('trv_name', S.name); }
       S.local = true; S.code = ''; S.view = 'game';
       keepAwake();
-      Solo.start({ names, count: S.solo.count, secs: S.solo.secs, level: S.solo.level });
+      Solo.start({ names, count: S.solo.count, secs: S.solo.secs, level: S.solo.level, pack: S.solo.pack });
     },
     set: (v, el) => {
       const k = el.dataset.k;
-      const val = k === 'level' ? v : Number(v);
+      const val = k === 'level' || k === 'pack' ? v : Number(v);
       if (S.view === 'solo-setup') { readSoloNames(); S.solo[k] = val; saveSolo(); return render(); }
       act('settings', { [k]: val }).catch(() => {});
     },
@@ -737,5 +777,6 @@
     const code = m[1].toUpperCase();
     if (S.name.trim()) { S.pending = code; render(); enterRoom(code, false); } else { S.pending = code; render(); }
   } else render();
+  fetch('/api/daily').then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.date && Array.isArray(d.opts) && d.opts.length === 4) { S.daily = d; if (S.view === 'home') render(); } }).catch(() => { /* בלי אינטרנט אין שאלת היום */ });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

@@ -107,7 +107,18 @@ t(`מאגר: ${BANK.length} שאלות תקינות`, () => {
   for (const q of BANK) {
     assert.ok(/^[a-z]+\d\d$/.test(q.id), 'id: ' + q.id);
     assert.ok(!ids.has(q.id), 'id כפול: ' + q.id); ids.add(q.id);
-    assert.ok(!texts.has(q.q), 'שאלה כפולה: ' + q.q); texts.add(q.q);
+    const key = q.q + (q.img ? '|' + q.img.alt : ''); // שאלות עם ציור יכולות לחלוק ניסוח, אבל לא ציור
+    assert.ok(!texts.has(key), 'שאלה כפולה: ' + key); texts.add(key);
+    if (q.img) {
+      assert.ok(q.img.w > 0 && q.img.h > 0 && q.img.alt && q.img.alt.length >= 8, 'ציור: ' + q.id);
+      assert.ok(Array.isArray(q.img.s) && q.img.s.length >= 1 && q.img.s.length <= 12, 'צורות: ' + q.id);
+      for (const sh of q.img.s) {
+        assert.ok((sh[0] === 'r' && sh.length === 6) || (sh[0] === 'c' && sh.length === 5), 'צורה לא מוכרת: ' + q.id);
+        assert.ok(/^#[0-9A-F]{6}$/i.test(sh[sh.length - 1]), 'צבע: ' + q.id);
+        sh.slice(1, -1).forEach((v) => assert.ok(typeof v === 'number' && v >= 0 && v <= 30, 'מידה: ' + q.id));
+      }
+      assert.ok(!q.a.some((a) => q.img.alt.includes(a)), 'תיאור הציור מגלה את התשובה: ' + q.id);
+    }
     assert.ok([1, 2, 3].includes(q.d), 'קושי: ' + q.id);
     assert.ok(q.q.length >= 8 && q.q.length <= 90, 'אורך שאלה: ' + q.id + ' ' + q.q.length);
     assert.ok(/[?.]$/.test(q.q), 'שאלה בלי סימן שאלה: ' + q.id);
@@ -118,6 +129,32 @@ t(`מאגר: ${BANK.length} שאלות תקינות`, () => {
     assert.ok(!BAD.test(q.q + q.a.join(' ') + q.x), 'תוכן לא מתאים לכל הגילים: ' + q.id);
   }
   assert.ok(BANK.filter((q) => q.d === 1).length >= 60, 'צריך לפחות 60 קלות לרמה הקלה');
+});
+
+t('חבילות שאלות: כל חבילה מגישה רק את הנושאים שלה, וחבילה קטנה מדי מושלמת מהתערובת בלי חזרות', () => {
+  assert.deepStrictEqual(E.PACK_KEYS, ['all', 'hag', 'party', 'il']);
+  for (const pack of ['hag', 'party', 'il']) {
+    const size = BANK.filter((q) => E.inPack(q, pack)).length;
+    assert.ok(size >= 40, `חבילה ${pack}: רק ${size} שאלות`);
+    const got = E.pickQuestions(BANK, { count: 20, level: 'mix', pack, used: [] }, rnd).list;
+    assert.strictEqual(got.length, 20);
+    assert.ok(got.every((q) => E.inPack(q, pack)), 'שאלה מחוץ לחבילה ' + pack);
+    assert.strictEqual(new Set(got.map((q) => q.id)).size, 20);
+  }
+  BANK.filter((q) => q.t === 'hag').forEach((q) => assert.ok(E.inPack(q, 'hag') && E.inPack(q, 'il')));
+  E.PACKS.hag.ids.forEach((id) => assert.ok(BANK.some((q) => q.id === id), 'שאלה שלא קיימת בחבילת החגים: ' + id));
+  // 6 שחקנים על טלפון אחד, 10 שאלות לכל אחד, רמה קלה, חבילת חגים: אין מספיק קלות בחבילה, אז משלימים
+  const big = E.pickQuestions(BANK, { count: 60, level: 'easy', pack: 'hag', used: [] }, rnd).list;
+  assert.strictEqual(big.length, 60);
+  assert.strictEqual(new Set(big.map((q) => q.id)).size, 60);
+  assert.ok(big.every((q) => q.d === 1));
+  assert.ok(big.filter((q) => E.inPack(q, 'hag')).length >= 15);
+  // חבילה לא מוכרת או "all": התערובת הרגילה
+  assert.strictEqual(E.pickQuestions(BANK, { count: 10, level: 'mix', pack: 'nope', used: [] }, rnd).list.length, 10);
+  // שאלה עם ציור עוברת עם הציור שלה
+  const f = BANK.find((q) => q.img);
+  assert.deepStrictEqual(E.prepare(f, rnd).img, f.img);
+  assert.strictEqual(E.prepare(BANK[0], rnd).img, null);
 });
 
 t(`בדיחות: ${JOKES.length} קצרות וייחודיות`, () => {

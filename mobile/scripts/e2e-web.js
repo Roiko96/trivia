@@ -10,6 +10,7 @@ const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const { BANK } = require('../../public/questions.js');
+const E = require('../../public/engine.js');
 
 const DIST = process.argv[2] || '/tmp/trivia-web';
 const SHOTS = process.argv[3] || '';
@@ -17,7 +18,9 @@ const API = 8931, WEB = 8932;
 // גודל המסך לבדיקה ולצילומים. לצילומי חנות: אפל VW=393 VH=852 DPR=3 (1179×2556), גוגל VW=360 VH=640 DPR=3 (1080×1920)
 const VW = Number(process.env.VW || 390), VH = Number(process.env.VH || 844), DPR = Number(process.env.DPR || 2), PREFIX = process.env.PREFIX || 'app';
 const APP = `http://127.0.0.1:${WEB}`, SITE = `http://127.0.0.1:${API}`;
-const BY_TEXT = new Map(BANK.map((q) => [q.q, q]));
+// כמה שאלות עם ציור חולקות אותו ניסוח, אז המפתח כולל גם את תיאור הציור
+const keyOf = (text, alt) => String(text).trim() + (alt ? '|' + alt : '');
+const BY_TEXT = new Map(BANK.map((q) => [keyOf(q.q, q.img && q.img.alt), q]));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf' };
 let n = 0;
 const ok = (m) => { n++; console.log('  V ' + m); };
@@ -60,7 +63,8 @@ function startProxy() {
   const shot = async (pg, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await pg.screenshot({ path: path.join(SHOTS, name.replace(/^app/, PREFIX) + '.png') }); } };
   const id = (pg, t) => pg.getByTestId(t).first();
   const txt = async (pg, t) => (await id(pg, t).textContent()) || '';
-  const rightIndex = async (pg) => { const q = BY_TEXT.get(await txt(pg, 'qtext')); assert.ok(q, 'השאלה מהמאגר'); for (let i = 0; i < 4; i++) if ((await txt(pg, 'opt' + i)).includes(q.a[0])) return i; throw new Error('אין תשובה נכונה על המסך'); };
+  const srcOf = async (pg) => BY_TEXT.get(keyOf(await txt(pg, 'qtext'), (await pg.getByTestId('qimg').count()) ? await id(pg, 'qimg').getAttribute('aria-label') : ''));
+  const rightIndex = async (pg) => { const q = await srcOf(pg); assert.ok(q, 'השאלה מהמאגר'); for (let i = 0; i < 4; i++) if ((await txt(pg, 'opt' + i)).includes(q.a[0])) return i; throw new Error('אין תשובה נכונה על המסך'); };
   const waitOpen = (pg) => pg.waitForFunction(() => { const e = document.querySelector('[data-testid="status"]'); return e && /בוחרים תשובה/.test(e.textContent); }, null, { timeout: 15000 });
 
   try {
@@ -86,7 +90,19 @@ function startProxy() {
     await id(a, 'code').fill('QQQQ');
     await id(a, 'join').click();
     await a.waitForFunction(() => /לא נמצא/.test(document.querySelector('[data-testid="note"]').textContent));
-    ok('בית: מימין לשמאל, שם חובה, הוראות, קוד חדר נבדק, חדר שלא קיים מקבל הודעה ברורה');
+    // שאלת היום: עונים פעם אחת, רואים הסבר, והתשובה נשמרת גם אחרי סגירה ופתיחה
+    await id(a, 'daily0').waitFor();
+    assert.ok(BY_TEXT.has(keyOf(await txt(a, 'daily-q'))), 'שאלת היום מהמאגר');
+    await id(a, 'daily0').scrollIntoViewIfNeeded();
+    await shot(a, 'app-12-daily');
+    await id(a, 'daily0').click();
+    await id(a, 'daily-right').waitFor();
+    assert.strictEqual(await a.getByTestId('daily0').count(), 0);
+    assert.ok((await txt(a, 'daily-x')).length > 8);
+    await a.reload();
+    await id(a, 'daily-right').waitFor();
+    await id(a, 'name').fill('רועי');
+    ok('בית: מימין לשמאל, שם חובה, הוראות, קוד חדר נבדק, חדר שלא קיים, ושאלת היום שנשמרת ליום');
 
     // ---------- חדר: אפליקציה + אתר + אפליקציה ----------
     await id(a, 'code').fill('');
@@ -112,6 +128,22 @@ function startProxy() {
     await id(a, 'set-secs-10').click();
     await b.waitForFunction(() => /5 שאלות · 10 שניות/.test(document.body.textContent));
     await w.waitForFunction(() => /5 שאלות · 10 שניות/.test(document.body.textContent));
+    await id(a, 'set-pack-hag').click();
+    await b.waitForFunction(() => /חגים ומסורת/.test(document.querySelector('[data-testid="wait-hint"]')?.textContent || ''));
+    await w.waitForFunction(() => /חגים ומסורת/.test(document.body.textContent));
+    await id(a, 'set-pack-all').click();
+    await b.waitForFunction(() => !/חגים ומסורת/.test(document.querySelector('[data-testid="wait-hint"]')?.textContent || ''));
+    // קוד QR: מצויר משמאל לימין גם כשהאפליקציה מימין לשמאל (אחרת הוא לא נסרק)
+    await id(a, 'room-code').scrollIntoViewIfNeeded();
+    await id(a, 'qr-open').click();
+    await id(a, 'qr').waitFor();
+    await a.waitForTimeout(450);
+    const qr = await a.evaluate(() => { const q = document.querySelector('[data-testid="qr"]').getBoundingClientRect(); const f = document.querySelector('[data-testid="qr-first"]').getBoundingClientRect(); const rows = document.querySelector('[data-testid="qr"]').children.length; return { left: f.left - q.left, top: f.top - q.top, w: q.width, cell: f.height, rows, bg: getComputedStyle(document.querySelector('[data-testid="qr-first"]')).backgroundColor }; });
+    assert.ok(Math.abs(qr.left - 12) < 1.5 && Math.abs(qr.top - 12) < 1.5, 'המשבצת הראשונה של הקוד בפינה השמאלית העליונה: ' + JSON.stringify(qr));
+    assert.ok(qr.rows >= 21 && qr.cell >= 5 && /0, 0, 0/.test(qr.bg), 'קוד QR בגודל קריא: ' + JSON.stringify(qr));
+    await shot(a, 'app-13-qr');
+    await a.getByText('סגירה').last().click();
+    await a.waitForTimeout(350);
     await id(a, 'room-code').scrollIntoViewIfNeeded();
     await shot(a, 'app-3-lobby');
     // החלפת דמות
@@ -133,7 +165,7 @@ function startProxy() {
     await id(a, 'kick').waitFor();
     assert.strictEqual(await a.getByTestId('kick').count(), 2);
     await a.keyboard.press('Escape').catch(() => {});
-    await a.getByText('סגירה').click();
+    await a.getByText('סגירה').first().click();
     ok('חדר: נפתח מהאפליקציה, מצטרפים מהאתר ומאפליקציה שנייה, הגדרות ודמות מתעדכנות אצל כולם, דיווח והסרה');
 
     // ---------- משחק חי של 5 שאלות ----------
@@ -143,7 +175,7 @@ function startProxy() {
       await a.waitForFunction((k) => document.body.textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('[data-testid="qtext"]'), i + 1, { timeout: 15000 });
       const qa = await txt(a, 'qtext');
       // לצילומי חנות: רק שאלות בלי שמות של מותגים, תוכניות או אמנים. אחרת עוצרים ומנסים שוב
-      if (process.env.NEUTRAL && (i === 0 || i === 2) && !['sci', 'geo', 'an', 'num', 'heb'].includes(BY_TEXT.get(qa).t)) { console.log('שאלה לא מתאימה לצילום, מנסים שוב'); process.exitCode = 3; throw new Error('retry'); }
+      if (process.env.NEUTRAL && (i === 0 || i === 2) && !['sci', 'geo', 'an', 'num', 'heb'].includes((await srcOf(a)).t)) { console.log('שאלה לא מתאימה לצילום, מנסים שוב'); process.exitCode = 3; throw new Error('retry'); }
       await b.waitForFunction((t) => { const e = document.querySelector('[data-testid="qtext"]'); return e && e.textContent === t; }, qa, { timeout: 15000 });
       await w.waitForFunction((t) => { const e = document.querySelector('.qtext'); return e && e.textContent === t; }, qa, { timeout: 15000 });
       if (i === 0) { // בזמן הקריאה אי אפשר לענות
@@ -253,12 +285,63 @@ function startProxy() {
     await id(a, 'create').waitFor();
     ok('משחק יחיד: בלי שעון, ניקוד ושיא אישי, שני שחקנים בהעברת טלפון, והשעון חושף כשלא עונים');
 
+    // ---------- שאלות עם ציור, חבילת חגים והשתקה ----------
+    // מסמנים את כל השאלות בלי ציור כ"כבר נשאלו", כך שמשחק יחיד יגיש רק דגלים
+    await a.evaluate((ids) => { const k = 'trivia.solo.v1'; const j = JSON.parse(localStorage.getItem(k) || '{}'); j.seen = ids; localStorage.setItem(k, JSON.stringify(j)); }, BANK.filter((q) => !q.img).map((q) => q.id));
+    await a.reload();
+    await id(a, 'solo').click();
+    await id(a, 'solo-del-1').click().catch(() => {});
+    await id(a, 'set-count-5').click();
+    await id(a, 'set-secs-0').click();
+    await id(a, 'solo-start').click();
+    for (let i = 0; i < 5; i++) {
+      await a.waitForFunction((k) => document.body.textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('[data-testid="qimg"]') && document.querySelector('[data-testid="qtext"]'), i + 1);
+      const src = await srcOf(a);
+      assert.ok(src && src.img, 'שאלת דגל מהמאגר');
+      // כל צורה בדגל יושבת בדיוק במקום שלה, משמאל לימין, גם באפליקציה שכתובה מימין לשמאל
+      const geo = await a.evaluate(() => { const c = document.querySelector('[data-testid="qimg"]').getBoundingClientRect(); return { w: c.width, h: c.height, shapes: [...document.querySelectorAll('[data-testid^="qimg-s"]')].map((e) => { const r = e.getBoundingClientRect(); return [r.left - c.left, r.top - c.top, r.width, r.height, getComputedStyle(e).backgroundColor]; }) }; });
+      const u = (geo.w - 2) / src.img.w; // פיקסל אחד של מסגרת מכל צד
+      assert.strictEqual(geo.shapes.length, src.img.s.length);
+      src.img.s.forEach((x, k) => {
+        const [l, t, ww, hh, bg] = geo.shapes[k];
+        const want = x[0] === 'c' ? [(x[1] - x[3]) * u, (x[2] - x[3]) * u, 2 * x[3] * u, 2 * x[3] * u] : [x[1] * u, x[2] * u, x[3] * u, x[4] * u];
+        [l - 1, t - 1, ww, hh].forEach((v, m) => assert.ok(Math.abs(v - want[m]) < 1.6, `${src.id}: צורה ${k} לא במקום (${[l, t, ww, hh].map((n) => n.toFixed(1))} מול ${want.map((n) => n.toFixed(1))})`));
+        const hex = x[x.length - 1]; const rgb = [1, 3, 5].map((p) => parseInt(hex.slice(p, p + 2), 16)).join(', ');
+        assert.ok(bg.includes(rgb), `${src.id}: צבע צורה ${k}`);
+      });
+      if (i === 0) { await shot(a, 'app-14-flag'); await id(a, 'mute').click(); assert.ok(/מושתקים/.test(await id(a, 'mute').getAttribute('aria-label'))); await id(a, 'mute').click(); assert.ok(/פועלים/.test(await id(a, 'mute').getAttribute('aria-label'))); }
+      await id(a, 'opt' + await rightIndex(a)).click();
+      await id(a, 'banner').waitFor();
+      assert.ok(/\+\d/.test(await txt(a, 'banner')));
+      assert.strictEqual(await a.getByTestId('qimg').count(), 1, 'הדגל נשאר במסך התשובה');
+      await id(a, 'next').click();
+    }
+    await id(a, 'end-title').waitFor();
+    await a.evaluate(() => { const k = 'trivia.solo.v1'; const j = JSON.parse(localStorage.getItem(k) || '{}'); j.seen = []; localStorage.setItem(k, JSON.stringify(j)); });
+    await a.reload();
+    await id(a, 'solo').click();
+    await id(a, 'set-pack-hag').click();
+    await id(a, 'solo-start').click();
+    for (let i = 0; i < 5; i++) {
+      await a.waitForFunction((k) => document.body.textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('[data-testid="qtext"]'), i + 1);
+      const src = await srcOf(a);
+      assert.ok(src && E.inPack(src, 'hag'), 'שאלה מחוץ לחבילת החגים: ' + await txt(a, 'qtext'));
+      await id(a, 'opt' + await rightIndex(a)).click();
+      await id(a, 'banner').waitFor();
+      await id(a, 'next').click();
+    }
+    await id(a, 'end-title').waitFor();
+    await id(a, 'end-exit').click();
+    await id(a, 'set-pack-all').click();
+    await id(a, 'back').click();
+    await id(a, 'create').waitFor();
+    ok('שאלות עם ציור של דגל (כל צורה במקומה), חבילת חגים במשחק יחיד, וכפתור השתקה');
+
     // ---------- בלי אינטרנט ----------
     await a.context().setOffline(true);
     await id(a, 'create').click();
     await a.waitForFunction(() => /אין חיבור לשרת/.test(document.querySelector('[data-testid="note"]').textContent), null, { timeout: 15000 });
     await id(a, 'solo').click();
-    await id(a, 'solo-del-1').click();
     await id(a, 'set-secs-0').click();
     await id(a, 'solo-start').click();
     await id(a, 'qtext').waitFor();
@@ -267,7 +350,8 @@ function startProxy() {
     await a.context().setOffline(false);
     ok('בלי אינטרנט: פתיחת חדר מציגה הודעה ברורה, ומשחק יחיד עובד');
 
-    const real = errors.filter((e) => !/Failed to load resource|net::ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(e));
+    // בדפדפן קובצי הצליל נטענים מהרשת, ולכן במצב טיסה הם לא נטענים. באפליקציה עצמה הם ארוזים בפנים.
+    const real = errors.filter((e) => !/Failed to load resource|net::ERR_INTERNET_DISCONNECTED|ERR_FAILED|no supported source was found/.test(e));
     assert.deepStrictEqual(real, [], 'שגיאות בקונסול');
     ok('אין שגיאות בקונסול');
     console.log(`app e2e: ${n} בדיקות עברו`);

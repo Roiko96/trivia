@@ -12,6 +12,15 @@
   const COUNTS = [5, 10, 15, 20];
   const SECS = [10, 15, 20, 30];
   const LEVELS = ['mix', 'easy'];
+  // חבילות שאלות לפי אירוע. "all" היא התערובת הרגילה. חבילה מוגדרת לפי נושאים, ואפשר להוסיף לה שאלות בודדות.
+  const PACKS = {
+    all: null,
+    hag: { tags: ['hag'], ids: ['il21', 'il34', 'il35', 'il54', 'il58', 'il59', 'il70', 'il72', 'il73', 'il74', 'fd15', 'fd23'] },
+    party: { tags: ['fun', 'fd', 'mu', 'tv'], ids: [] },
+    il: { tags: ['il', 'heb', 'hag'], ids: [] },
+  };
+  const PACK_KEYS = Object.keys(PACKS);
+  function inPack(q, pack) { const p = PACKS[pack]; return !p || p.tags.indexOf(q.t) >= 0 || p.ids.indexOf(q.id) >= 0; }
 
   function scoreFor(ms, durMs) {
     if (!(durMs > 0)) return BASE; // בלי שעון: אין תוספת מהירות
@@ -35,17 +44,24 @@
   }
   function prepare(q, rnd) {
     const order = numericOrder(q.a) || shuffle([0, 1, 2, 3], rnd);
-    return { id: q.id, text: q.q, opts: order.map((i) => q.a[i]), correct: order.indexOf(0), order, x: q.x || '', t: q.t, d: q.d };
+    return { id: q.id, text: q.q, opts: order.map((i) => q.a[i]), correct: order.indexOf(0), order, x: q.x || '', t: q.t, d: q.d, img: q.img || null };
   }
 
   // בוחר שאלות למשחק: בלי חזרות, עולה בקושי, ובלי אותו נושא פעמיים ברצף
   function pickQuestions(bank, opt, rnd) {
     const count = opt.count;
     const usedSet = new Set(opt.used || []);
-    const pool = opt.level === 'easy' ? bank.filter((q) => q.d === 1) : bank;
+    const base = opt.level === 'easy' ? bank.filter((q) => q.d === 1) : bank;
+    const pool = opt.pack && PACKS[opt.pack] ? base.filter((q) => inPack(q, opt.pack)) : base;
     let fresh = pool.filter((q) => !usedSet.has(q.id));
     let reset = false;
     if (fresh.length < count) { fresh = pool.slice(); reset = true; }
+    // חבילה קטנה מהמשחק (למשל הרבה שחקנים על טלפון אחד): משלימים מהתערובת הכללית, כדי שלא יחסרו שאלות
+    if (fresh.length < count) {
+      const have = new Set(fresh.map((q) => q.id));
+      const rest = shuffle(base.filter((q) => !have.has(q.id)), rnd);
+      fresh = fresh.concat(rest.slice(0, count - fresh.length));
+    }
     const cap = Math.max(2, Math.ceil(count / 4));
     const perTag = {};
     const out = [];
@@ -120,5 +136,5 @@
     return out;
   }
 
-  return { BASE, SPEED, STREAK_FROM, STREAK_BONUS, COUNTS, SECS, LEVELS, scoreFor, streakBonus, shuffle, numericOrder, prepare, pickQuestions, applyAnswer, resetStats, ranked, titles };
+  return { BASE, SPEED, STREAK_FROM, STREAK_BONUS, COUNTS, SECS, LEVELS, PACKS, PACK_KEYS, inPack, scoreFor, streakBonus, shuffle, numericOrder, prepare, pickQuestions, applyAnswer, resetStats, ranked, titles };
 });

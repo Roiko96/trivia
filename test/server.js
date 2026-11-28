@@ -11,7 +11,9 @@ const { BANK, JOKES } = require('../public/questions.js');
 const PORT = 18000 + Math.floor(Math.random() * 1000);
 const B = `http://127.0.0.1:${PORT}`;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'trivia-test-'));
-const BY_TEXT = new Map(BANK.map((q) => [q.q, q]));
+const E = require('../public/engine.js');
+const keyOf = (text, img) => String(text).trim() + (img && img.alt ? '|' + img.alt : ''); // כמה שאלות עם ציור חולקות אותו ניסוח, אז המפתח כולל גם את תיאור הציור
+const BY_TEXT = new Map(BANK.map((q) => [keyOf(q.q, q.img), q]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let n = 0;
 const ok = (name) => { n++; console.log('  V ' + name); };
@@ -67,7 +69,7 @@ function listen(code, token) {
   return L;
 }
 const tok = (name) => `qa-trivia-${name}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-const correctOf = (s) => { const src = BY_TEXT.get(s.q.text); assert.ok(src, 'שאלה לא מהמאגר: ' + s.q.text); return s.q.opts.indexOf(src.a[0]); };
+const correctOf = (s) => { const src = BY_TEXT.get(keyOf(s.q.text, s.q.img)); assert.ok(src, 'שאלה לא מהמאגר: ' + s.q.text); return s.q.opts.indexOf(src.a[0]); };
 
 async function fullGame() {
   const T = ['a', 'b', 'c', 'd'].map(tok);
@@ -172,7 +174,7 @@ async function fullGame() {
   await actAs(code, T[0], 'start');
   const s2 = await L[0].until((x) => x.state.phase === 'ask');
   assert.strictEqual(s2.total, 20);
-  assert.strictEqual(BY_TEXT.get(s2.q.text).d, 1, 'רמה קלה');
+  assert.strictEqual(BY_TEXT.get(keyOf(s2.q.text, s2.q.img)).d, 1, 'רמה קלה');
   firstIds.add(s2.q.text);
   assert.strictEqual((await actAs(code, T[0], 'stop')).status, 200);
   const e2 = await L[0].until((x) => x.state.phase === 'end');
@@ -314,6 +316,41 @@ async function edges() {
   ok('שאלת היום: אותה שאלה לכולם, עם תשובה נכונה מסומנת');
 }
 
+async function packsAndPictures() {
+  // חבילת שאלות נבחרת בלובי ומגישה רק שאלות מהחבילה, ושאלה עם ציור מגיעה עם הציור שלה
+  const T = [tok('k1'), tok('k2')];
+  const c = await post('/api/create', { name: 'א', token: T[0] });
+  await post('/api/join', { code: c.body.code, name: 'ב', token: T[1] });
+  const L = listen(c.body.code, T[0]);
+  await L.until((x) => x.state);
+  assert.strictEqual(L.state.settings.pack, 'all');
+  assert.strictEqual((await actAs(c.body.code, T[1], 'settings', { pack: 'hag' })).status, 400, 'רק המארח בוחר חבילה');
+  assert.strictEqual((await actAs(c.body.code, T[0], 'settings', { pack: 'nope' })).status, 400);
+  assert.strictEqual((await actAs(c.body.code, T[0], 'settings', { pack: 'hag', count: 5 })).status, 200);
+  await L.until((x) => x.state.settings.pack === 'hag');
+  await actAs(c.body.code, T[0], 'start');
+  for (let i = 0; i < 5; i++) {
+    await L.until((x) => x.state.phase === 'ask' && x.state.n === i);
+    const src = BY_TEXT.get(keyOf(L.state.q.text, L.state.q.img));
+    assert.ok(src && E.inPack(src, 'hag'), 'שאלה מחוץ לחבילת החגים: ' + L.state.q.text);
+    assert.ok('img' in L.state.q);
+    await new Promise((r) => setTimeout(r, Math.max(0, L.state.q.startsAt - Date.now()) + 40));
+    for (const t of T) await actAs(c.body.code, t, 'answer', { choice: 0 });
+    await L.until((x) => x.state.phase === 'reveal' && x.state.n === i, 15000);
+    await actAs(c.body.code, T[0], 'next');
+  }
+  await L.until((x) => x.state.phase === 'end');
+  L.close();
+  // קישורים שנפתחים באפליקציה
+  const aasa = await fetch(B + '/.well-known/apple-app-site-association');
+  assert.strictEqual(aasa.status, 200); assert.ok(/application\/json/.test(aasa.headers.get('content-type')));
+  const j = await aasa.json();
+  assert.strictEqual(j.applinks.details[0].appIDs[0], '22UJU5D3F4.com.roikodev.trivia');
+  assert.deepStrictEqual(j.applinks.details[0].paths, ['/????']);
+  assert.deepStrictEqual(await fetch(B + '/.well-known/assetlinks.json').then((r) => r.json()), [], 'עד שיש טביעת מפתח, הרשימה ריקה');
+  ok('חבילת שאלות נבחרת רק על ידי המארח ומגישה רק את הנושאים שלה, וקובצי הקישור לאפליקציה מוגשים');
+}
+
 async function loadGuard() {
   // וסת העומס: מעל התקרה, חיבור חי נוסף נדחה בנימוס וחדרים חדשים מחכים. מי שכבר משחק לא מושפע.
   await kill();
@@ -349,6 +386,7 @@ async function loadGuard() {
     await fullGame();
     await edges();
     await timeoutAndRestart();
+    await packsAndPictures();
     await loadGuard();
     console.log(`server: ${n} בדיקות עברו`);
   } catch (e) {

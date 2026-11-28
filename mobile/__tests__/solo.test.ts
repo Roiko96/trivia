@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { BANK, E, FACTS, JOKES, cleanName, num } from '../src/data';
 import type { GameState } from '../src/net/room';
+import { codeFromUrl } from '../src/links';
 import { Solo, bestKey, cleanCfg, type SoloCfg } from '../src/solo';
 
 // מחולל אקראי קבוע, כדי שהבדיקות יחזרו על עצמן
@@ -22,26 +23,29 @@ function setup(seed = 7) {
   const last = () => states[states.length - 1];
   return { solo, states, store, last };
 }
-const BY_TEXT = new Map(BANK.map((q) => [q.q, q]));
-const rightOf = (s: GameState) => s.q!.opts.indexOf(BY_TEXT.get(s.q!.text)!.a[0]);
+// כמה שאלות עם ציור חולקות אותו ניסוח, אז המפתח כולל גם את תיאור הציור
+const keyOf = (text: string, img?: { alt: string } | null) => text + (img ? '|' + img.alt : '');
+const BY_TEXT = new Map(BANK.map((q) => [keyOf(q.q, q.img), q]));
+const srcOf = (s: GameState) => BY_TEXT.get(keyOf(s.q!.text, s.q!.img))!;
+const rightOf = (s: GameState) => s.q!.opts.indexOf(srcOf(s).a[0]);
 
 beforeEach(() => { jest.useFakeTimers(); jest.setSystemTime(new Date('2026-11-28T10:00:00Z')); });
 afterEach(() => { jest.useRealTimers(); });
 
 test('העותק של המנוע והשאלות באפליקציה זהה לאתר', () => {
-  for (const f of ['engine.js', 'questions.js']) {
+  for (const f of ['engine.js', 'questions.js', 'qrcode.js']) {
     const site = fs.readFileSync(path.join(__dirname, '..', '..', 'public', f), 'utf8');
     const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'data', f), 'utf8');
     expect(app).toBe(site);
   }
-  expect(BANK.length).toBeGreaterThanOrEqual(600);
+  expect(BANK.length).toBeGreaterThanOrEqual(660);
   expect(JOKES.length).toBeGreaterThanOrEqual(50);
   expect(FACTS.length).toBeGreaterThanOrEqual(30);
 });
 
 test('משחק יחיד בלי שעון: 5 שאלות, ניקוד של 600 לתשובה נכונה, בונוס רצף, ושיא אישי נשמר', () => {
   const { solo, last, states, store } = setup();
-  const cfg: SoloCfg = { names: ['רועי'], count: 5, secs: 0, level: 'mix' };
+  const cfg: SoloCfg = { names: ['רועי'], count: 5, secs: 0, level: 'mix', pack: 'all' };
   solo.start(cfg);
   expect(last().phase).toBe('ask');
   expect(last().local).toBe(true);
@@ -86,7 +90,7 @@ test('משחק יחיד בלי שעון: 5 שאלות, ניקוד של 600 לת�
 
 test('שעון: אי אפשר לענות בזמן הקריאה, תשובה מהירה שווה יותר, וכשהזמן נגמר השאלה נחשפת לבד', () => {
   const { solo, last } = setup(11);
-  solo.start({ names: ['נועה'], count: 5, secs: 10, level: 'mix' });
+  solo.start({ names: ['נועה'], count: 5, secs: 10, level: 'mix', pack: 'all' });
   let s = last();
   expect(s.q!.startsAt - Date.now()).toBe(1500);
   expect(s.q!.endsAt - s.q!.startsAt).toBe(10000);
@@ -113,7 +117,7 @@ test('שעון: אי אפשר לענות בזמן הקריאה, תשובה מה�
 
 test('כמה שחקנים על טלפון אחד: מעבירים את הטלפון, תורות לפי הסדר, וטבלה בסוף', () => {
   const { solo, last } = setup(3);
-  solo.start({ names: ['אבא', 'אמא', 'יעל'], count: 5, secs: 0, level: 'easy' });
+  solo.start({ names: ['אבא', 'אמא', 'יעל'], count: 5, secs: 0, level: 'easy', pack: 'all' });
   expect(last().total).toBe(15);
   const order: string[] = [];
   for (let i = 0; i < 15; i++) {
@@ -123,7 +127,7 @@ test('כמה שחקנים על טלפון אחד: מעבירים את הטלפו
     solo.act('ready');
     const s = last();
     expect(s.phase).toBe('ask');
-    expect(BY_TEXT.get(s.q!.text)!.d).toBe(1); // רמה קלה
+    expect(srcOf(s).d).toBe(1); // רמה קלה
     solo.act('answer', { choice: s.you === 'p0' ? rightOf(s) : (rightOf(s) + 1) % 4 });
     solo.act('next');
   }
@@ -138,7 +142,7 @@ test('כמה שחקנים על טלפון אחד: מעבירים את הטלפו
 
 test('בדיחות ועובדות קופצות לסירוגין כל שאלה שלישית, ולא אחרי השאלה האחרונה', () => {
   const { solo, last } = setup(5);
-  solo.start({ names: ['דן'], count: 15, secs: 0, level: 'mix' });
+  solo.start({ names: ['דן'], count: 15, secs: 0, level: 'mix', pack: 'all' });
   const breaks: (string | null)[] = [];
   for (let i = 0; i < 15; i++) { solo.act('answer', { choice: 0 }); breaks.push(last().reveal!.jk); if (last().reveal!.jk) expect(last().reveal!.joke!.length).toBeGreaterThan(5); solo.act('next'); }
   expect(breaks.map((b, i) => (b ? i + 1 : 0)).filter(Boolean)).toEqual([3, 6, 9, 12]);
@@ -147,7 +151,7 @@ test('בדיחות ועובדות קופצות לסירוגין כל שאלה ש
 
 test('עצירה באמצע: השעון מתבטל ושום מצב לא נשלח אחר כך', () => {
   const { solo, states } = setup();
-  solo.start({ names: ['דן'], count: 5, secs: 10, level: 'mix' });
+  solo.start({ names: ['דן'], count: 5, secs: 10, level: 'mix', pack: 'all' });
   const n = states.length;
   solo.stop();
   jest.advanceTimersByTime(60000);
@@ -157,9 +161,11 @@ test('עצירה באמצע: השעון מתבטל ושום מצב לא נשלח
 });
 
 test('הגדרות שמורות מנוקות: ערכים לא מוכרים חוזרים לברירת המחדל', () => {
-  expect(cleanCfg(null)).toEqual({ names: [''], count: 10, secs: 15, level: 'mix' });
-  expect(cleanCfg({ names: [], count: 7, secs: 99, level: 'hard' })).toEqual({ names: [''], count: 10, secs: 15, level: 'mix' });
-  expect(cleanCfg({ names: ['a', 'b'], count: 20, secs: 0, level: 'easy' })).toEqual({ names: ['a', 'b'], count: 10, secs: 0, level: 'easy' });
+  expect(cleanCfg(null)).toEqual({ names: [''], count: 10, secs: 15, level: 'mix', pack: 'all' });
+  expect(cleanCfg({ pack: 'hag' }).pack).toBe('hag');
+  expect(cleanCfg({ pack: 'nope' }).pack).toBe('all');
+  expect(cleanCfg({ names: [], count: 7, secs: 99, level: 'hard' })).toEqual({ names: [''], count: 10, secs: 15, level: 'mix', pack: 'all' });
+  expect(cleanCfg({ names: ['a', 'b'], count: 20, secs: 0, level: 'easy', pack: 'all' })).toEqual({ names: ['a', 'b'], count: 10, secs: 0, level: 'easy', pack: 'all' });
   expect(cleanCfg({ names: new Array(9).fill('x'.repeat(40)) }).names).toHaveLength(6);
   expect(cleanCfg({ names: ['x'.repeat(40)] }).names[0]).toHaveLength(16);
 });
@@ -171,4 +177,42 @@ test('עזרים: מספרים עם פסיקים וניקוי שמות', () => {
   expect(num(undefined)).toBe('0');
   expect(cleanName('  רועי   טאבה <b> ')).toBe('רועי טאבה b');
   expect(cleanName('א'.repeat(30))).toHaveLength(16);
+});
+
+test('חבילת חגים במשחק יחיד: רק שאלות מהחבילה, ושיא אישי נפרד לכל חבילה', () => {
+  const { solo, last, store } = setup(9);
+  const cfg: SoloCfg = { names: ['שירה'], count: 10, secs: 0, level: 'mix', pack: 'hag' };
+  solo.start(cfg);
+  expect(last().settings.pack).toBe('hag');
+  for (let i = 0; i < 10; i++) { expect(E.inPack(srcOf(last()), 'hag')).toBe(true); solo.act('answer', { choice: rightOf(last()) }); solo.act('next'); }
+  expect(last().phase).toBe('end');
+  expect(bestKey(cfg)).toBe('10_0_mix_hag');
+  expect(bestKey({ ...cfg, pack: 'all' })).toBe('10_0_mix');
+  expect(store.best['10_0_mix_hag']).toBeGreaterThan(0);
+});
+
+test('שאלה עם ציור: הציור מגיע עם השאלה, ונשאר גם במסך התשובה', () => {
+  const { solo, last, store } = setup(4);
+  store.seen = BANK.filter((q) => !q.img).map((q) => q.id); // נשארו רק הדגלים
+  solo.start({ names: ['גל'], count: 5, secs: 0, level: 'mix', pack: 'all' });
+  for (let i = 0; i < 5; i++) {
+    const s = last();
+    expect(s.q!.img).toBeTruthy();
+    expect(s.q!.img!.s.length).toBeGreaterThan(0);
+    expect(s.q!.opts.some((o) => s.q!.img!.alt.includes(o))).toBe(false); // התיאור לקורא מסך לא מגלה את התשובה
+    solo.act('answer', { choice: rightOf(s) });
+    expect(last().reveal!.results.p0.ok).toBe(true);
+    expect(last().q!.img).toEqual(s.q!.img);
+    solo.act('next');
+  }
+});
+
+test('קישור לחדר: מזהים קוד מקישור של האתר ומקישור של האפליקציה, ושום דבר אחר', () => {
+  expect(codeFromUrl('https://trivia.roikodev.com/abcd')).toBe('ABCD');
+  expect(codeFromUrl('https://trivia.roikodev.com/WXYZ/')).toBe('WXYZ');
+  expect(codeFromUrl('https://trivia.roikodev.com/WXYZ?x=1')).toBe('WXYZ');
+  expect(codeFromUrl('trivia://QRST')).toBe('QRST');
+  expect(codeFromUrl('trivia://room/QRST')).toBe('QRST');
+  for (const bad of ['', null, 'https://trivia.roikodev.com/', 'https://trivia.roikodev.com/privacy.html', 'https://trivia.roikodev.com/ABCDE', 'https://trivia.roikodev.com/AB1D', 'https://evil.example/ABCD', 'https://trivia.roikodev.com.evil.example/ABCD', 'trivia://'])
+    expect(codeFromUrl(bad)).toBe('');
 });

@@ -2,12 +2,14 @@
 // כי שניהם מפיקים את אותה צורת מצב.
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, BackHandler, Easing, Linking, ScrollView, Share, StyleSheet, View } from 'react-native';
-import { AVATARS, BAD_WORDS, E, KEYS, MISS_WORDS, OK_WORDS, RX, endQuip, num, type Level } from '../data';
+import { AccessibilityInfo, Animated, BackHandler, Easing, Linking, ScrollView, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AVATARS, BAD_WORDS, E, KEYS, MISS_WORDS, OK_WORDS, PACK_OPTS, RX, endQuip, num, packName, type Level, type QImg } from '../data';
 import { light, success, tap, warn } from '../haptics';
 import { NAME, SITE, type GameState, type Player, type Reaction } from '../net/room';
+import { play, useSound } from '../sound';
 import { C, PAD, R } from '../theme';
 import { Avatar, Button, Card, Dock, NATIVE, Pills, Press, Screen, Txt } from '../ui/base';
+import { Pic, Qr } from '../ui/Pic';
 import { Sheet } from '../ui/Sheet';
 
 type Act = (type: string, extra?: Record<string, unknown>) => Promise<string | null> | void;
@@ -37,9 +39,11 @@ function useNow(ms: number) {
 }
 
 function Top({ mid, end, onLeave }: { mid: string; end?: React.ReactNode; onLeave: () => void }) {
+  const [sound, toggle] = useSound();
   return (
     <View style={s.top}>
       <Press testID="leave" onPress={onLeave} label="יציאה מהמשחק" style={s.tbtn}><Txt style={s.tbtnTxt} allowFontScaling={false}>✕</Txt></Press>
+      <Press testID="mute" onPress={toggle} label={sound ? 'צלילים פועלים. לחיצה משתיקה' : 'צלילים מושתקים. לחיצה מפעילה'} style={s.tbtn}><Txt style={s.tbtnTxt} allowFontScaling={false}>{sound ? '🔊' : '🔇'}</Txt></Press>
       <Txt style={s.topMid} numberOfLines={1}>{mid}</Txt>
       <View style={s.topEnd}>{end}</View>
     </View>
@@ -54,8 +58,15 @@ function Turn({ p, pre = 'התור של ' }: { p: Player; pre?: string }) {
   return <View style={s.turn}><Avatar emoji={p.avatar} color={p.color} size={30} /><Txt style={s.turnTxt}>{pre}<Txt style={s.b}>{p.name}</Txt></Txt></View>;
 }
 
+// הציור של השאלה, ברוחב שמתאים למסך
+function QPic({ img, small }: { img?: QImg | null; small?: boolean }) {
+  const { width } = useWindowDimensions();
+  if (!img || !Array.isArray(img.s)) return null;
+  return <Pic img={img} width={Math.round(Math.min(small ? 170 : 250, (Math.min(width, 560) - PAD * 2) * (small ? 0.5 : 0.66)))} />;
+}
+
 // ---------- לובי ----------
-function Lobby({ r, act, onLeave, openPlayers, openAvatar }: { r: GameState; act: Act; onLeave: () => void; openPlayers: () => void; openAvatar: () => void }) {
+function Lobby({ r, act, onLeave, openPlayers, openAvatar, openQr }: { r: GameState; act: Act; onLeave: () => void; openPlayers: () => void; openAvatar: () => void; openQr: () => void }) {
   const host = r.hostId === r.you;
   const hostP = r.players.find((p) => p.id === r.hostId);
   const st = r.settings;
@@ -72,6 +83,7 @@ function Lobby({ r, act, onLeave, openPlayers, openAvatar }: { r: GameState; act
           <View style={s.row}>
             <View style={s.grow}><Button testID="wa" small title="💬 וואטסאפ" colors={[C.wa, C.wa]} onPress={() => { Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() => {}); }} /></View>
             <View style={s.grow}><Button testID="share" small kind="ghost" title="📲 שיתוף" onPress={() => { Share.share({ message: text }).catch(() => {}); }} /></View>
+            <View style={s.qrBtn}><Button testID="qr-open" small kind="ghost" title="▦ QR" label="קוד QR להצטרפות" onPress={openQr} /></View>
           </View>
         </Card>
         <Card label="שחקנים בחדר">
@@ -93,11 +105,12 @@ function Lobby({ r, act, onLeave, openPlayers, openAvatar }: { r: GameState; act
             <Pills id="count" title="מספר שאלות" options={COUNT_OPTS} value={st.count} onPick={(v) => { act('settings', { count: v }); }} />
             <Pills id="secs" title="שניות לשאלה" options={SECS_OPTS} value={st.secs} onPick={(v) => { act('settings', { secs: v }); }} />
             <Pills id="level" title="רמה" options={LEVEL_OPTS} value={st.level} onPick={(v) => { act('settings', { level: v }); }} />
+            <Pills id="pack" title="חבילת שאלות" options={PACK_OPTS} value={st.pack || 'all'} onPick={(v) => { act('settings', { pack: v }); }} />
           </Card>
         ) : (
           <Card style={s.center}>
             <Txt style={s.wait}>מחכים ש<Txt style={s.b}>{hostP ? hostP.name : 'המארח'}</Txt> יתחיל את המשחק</Txt>
-            <Txt style={s.hint}>{st.count} שאלות · {st.secs} שניות לשאלה · {levelName(st.level)}</Txt>
+            <Txt testID="wait-hint" style={s.hint}>{st.count} שאלות · {st.secs} שניות לשאלה · {levelName(st.level)}{st.pack && st.pack !== 'all' ? ` · ${packName(st.pack)}` : ''}</Txt>
           </Card>
         )}
       </ScrollView>
@@ -145,8 +158,8 @@ function Ask({ r, offset, act, onLeave }: { r: GameState; offset: number; act: A
 
   // רטט קטן כשהתשובות נפתחות, ובשלוש השניות האחרונות
   const wasPre = useRef(true);
-  useEffect(() => { if (wasPre.current && !pre && mine == null) { light(); AccessibilityInfo.announceForAccessibility('אפשר לענות'); } wasPre.current = pre; }, [pre, mine]);
-  useEffect(() => { if (q.endsAt && !pre && mine == null && secs > 0 && secs <= 3) light(); }, [secs, pre, mine, q.endsAt]);
+  useEffect(() => { if (wasPre.current && !pre && mine == null) { light(); play('go'); AccessibilityInfo.announceForAccessibility('אפשר לענות'); } wasPre.current = pre; }, [pre, mine]);
+  useEffect(() => { if (q.endsAt && !pre && mine == null && secs > 0 && secs <= 3) { light(); play('tick'); } }, [secs, pre, mine, q.endsAt]);
 
   const choose = (i: number) => {
     if (pre || mine != null) return;
@@ -166,6 +179,7 @@ function Ask({ r, offset, act, onLeave }: { r: GameState; offset: number; act: A
             <Txt testID="tnum" style={[s.tnum, hurry && s.tnumHurry]} accessibilityRole="timer" accessibilityLabel={`${secs} שניות נשארו`} allowFontScaling={false}>{secs}</Txt>
           </View>
         ) : null}
+        <QPic img={q.img} />
         <Txt testID="qtext" style={s.qtext} accessibilityRole="header">{q.text}</Txt>
         <View accessibilityLabel="תשובות">
           {q.opts.map((o, i) => (
@@ -230,7 +244,7 @@ function RevealView({ r, offset, act, flag, toast, onLeave }: { r: GameState; of
   const frac = v.nextAt ? Math.min(1, Math.max(0, (v.nextAt - now) / total)) : 0;
 
   useEffect(() => {
-    if (res.ok) success(); else warn();
+    if (res.ok) { success(); play('ok'); } else { warn(); play('bad'); }
     const right = q ? q.opts[v.correct] : '';
     AccessibilityInfo.announceForAccessibility(res.ok ? `נכון! ${res.gain} נקודות. ${v.x}` : `${res.c == null ? 'הזמן נגמר' : 'לא נכון'}. התשובה הנכונה: ${right}. ${v.x}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -254,7 +268,8 @@ function RevealView({ r, offset, act, flag, toast, onLeave }: { r: GameState; of
             {res.ok && res.bonus ? <Txt style={s.bonus}>🔥 רצף של {res.streak}, בונוס {res.bonus}</Txt> : null}
           </View>
         </View>
-        {q ? <Txt style={s.qsmall}>{q.text}</Txt> : null}
+        {q ? <QPic img={q.img} small /> : null}
+        {q ? <Txt testID="qsmall" style={s.qsmall}>{q.text}</Txt> : null}
         {q ? q.opts.map((o, i) => {
           const right = i === v.correct, mine = res.c === i;
           return (
@@ -300,7 +315,7 @@ function End({ r, act, onLeave, onSetup, askLeave }: { r: GameState; act: Act; o
   const single = r.players.length === 1;
   const host = r.hostId === r.you;
   const nameOf = (id: string) => (r.players.find((p) => p.id === id) || { name: '' }).name;
-  useEffect(() => { success(); }, []);
+  useEffect(() => { success(); play('win'); }, []);
   const share = () => {
     const me = r.local ? rank[0] : r.players.find((p) => p.id === r.you) || rank[0];
     const place = rank.indexOf(me) + 1;
@@ -384,7 +399,8 @@ function Floater({ rx, onDone }: { rx: Reaction & { at: number }; onDone: () => 
 
 export default function Play(p: Props) {
   const { r, act } = p;
-  const [sheet, setSheet] = useState<null | 'players' | 'avatar' | 'leave'>(null);
+  const [sheet, setSheet] = useState<null | 'players' | 'avatar' | 'leave' | 'qr'>(null);
+  const { width: winW } = useWindowDimensions();
   const [toast, setToast] = useState('');
   const [floats, setFloats] = useState<(Reaction & { at: number })[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -422,7 +438,7 @@ export default function Play(p: Props) {
   return (
     <Screen>
       {!r.local && !p.online ? <View style={s.net} accessibilityLiveRegion="polite"><Txt style={s.netTxt}>מתחברים מחדש…</Txt></View> : null}
-      {r.phase === 'lobby' ? <Lobby r={r} act={act} onLeave={askLeave} openPlayers={() => setSheet('players')} openAvatar={() => setSheet('avatar')} />
+      {r.phase === 'lobby' ? <Lobby r={r} act={act} onLeave={askLeave} openPlayers={() => setSheet('players')} openAvatar={() => setSheet('avatar')} openQr={() => setSheet('qr')} />
         : r.phase === 'pass' ? <Pass key={'p' + r.n} r={r} act={act} onLeave={askLeave} />
           : r.phase === 'ask' && r.q ? <Ask key={'a' + r.n} r={r} offset={p.offset} act={act} onLeave={askLeave} />
             : r.phase === 'reveal' && r.reveal ? <RevealView key={'r' + r.n} r={r} offset={p.offset} act={act} flag={p.flag} toast={say} onLeave={askLeave} />
@@ -461,6 +477,13 @@ export default function Play(p: Props) {
         <Button kind="ghost" title="סגירה" onPress={() => setSheet(null)} />
       </Sheet>
 
+      <Sheet open={sheet === 'qr'} dismissible onClose={() => setSheet(null)} testID="sheet-qr">
+        <Txt style={s.sheetH} accessibilityRole="header">סורקים ומצטרפים</Txt>
+        {sheet === 'qr' ? <Qr text={`${SITE}/${r.code}`} size={Math.min(300, winW - PAD * 2)} label={`קוד QR להצטרפות לחדר ${r.code.split('').join(' ')}`} /> : null}
+        <Txt style={[s.sheetP, s.qrUrl]} selectable>{`${SITE.replace(/^https?:\/\//, '')}/${r.code}`}</Txt>
+        <Button kind="ghost" title="סגירה" onPress={() => setSheet(null)} />
+      </Sheet>
+
       <Sheet open={sheet === 'avatar'} dismissible onClose={() => setSheet(null)} testID="sheet-avatar">
         <Txt style={s.sheetH} accessibilityRole="header">בוחרים דמות</Txt>
         <ScrollView style={s.sheetScroll} showsVerticalScrollIndicator={false}>
@@ -480,6 +503,8 @@ export default function Play(p: Props) {
 
 const s = StyleSheet.create({
   grow: { flex: 1 },
+  qrBtn: { width: 76 },
+  qrUrl: { textAlign: 'center', marginTop: 12, writingDirection: 'ltr' },
   gap: { height: 10 },
   b: { fontWeight: '800' },
   center: { alignItems: 'center' },
@@ -491,7 +516,7 @@ const s = StyleSheet.create({
   tbtnWide: { minWidth: 64, height: 44, borderRadius: 22, backgroundColor: C.card2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   tbtnWideTxt: { fontSize: 16, fontWeight: '700' },
   topMid: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700', color: C.mute },
-  topEnd: { minWidth: 44, alignItems: 'flex-end' },
+  topEnd: { minWidth: 98, alignItems: 'flex-end' },
   chip: { minHeight: 34, paddingHorizontal: 12, borderRadius: R.pill, backgroundColor: C.brand[0], alignItems: 'center', justifyContent: 'center' },
   chipTxt: { fontSize: 15, fontWeight: '800' },
   turn: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'center', backgroundColor: C.card, borderRadius: R.pill, paddingVertical: 6, paddingHorizontal: 12, marginBottom: 10 },

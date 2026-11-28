@@ -14,7 +14,11 @@ const PORT = 19000 + Math.floor(Math.random() * 500);
 const B = `http://127.0.0.1:${PORT}`;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'trivia-e2e-'));
 const SHOTS = process.argv[2] || '';
-const BY_TEXT = new Map(BANK.map((q) => [q.q, q]));
+const E = require('../public/engine.js');
+const keyOf = (text, img) => String(text).trim() + (img && img.alt ? '|' + img.alt : ''); // כמה שאלות עם ציור חולקות אותו ניסוח, אז המפתח כולל גם את תיאור הציור
+const BY_TEXT = new Map(BANK.map((q) => [keyOf(q.q, q.img), q]));
+async function qKey(page) { const alt = (await page.locator('.qimg').count()) ? await page.locator('.qimg').first().getAttribute('aria-label') : ''; return keyOf(await page.locator('.qtext, .qsmall').first().innerText(), { alt }); }
+
 let n = 0;
 const ok = (name) => { n++; console.log('  V ' + name); };
 const errors = [];
@@ -52,13 +56,13 @@ const txt = (page, sel) => page.locator(sel).first().innerText();
 async function answerWhenOpen(page, how) {
   await page.waitForSelector('.opts:not(.wait):not(.done) .opt', { timeout: 15000 });
   const q = await txt(page, '.qtext');
-  const src = BY_TEXT.get(q.trim());
+  const src = BY_TEXT.get(await qKey(page));
   assert.ok(src, 'שאלה לא מהמאגר: ' + q);
   const opts = await page.locator('.opt .txt').allInnerTexts();
   const right = opts.findIndex((o) => o.trim() === src.a[0]);
   assert.ok(right >= 0, 'התשובה הנכונה לא מוצגת');
   const i = how === 'right' ? right : how === 'wrong' ? (right + 1) % 4 : how;
-  return { right, i, q };
+  return { right, i, q, src };
 }
 
 (async () => {
@@ -187,7 +191,7 @@ async function answerWhenOpen(page, how) {
       assert.strictEqual(await host.locator('.banner.good').count(), 1);
       assert.strictEqual(await p2.locator('.banner.bad').count(), 1);
       assert.strictEqual(await p3.locator(qi === 3 ? '.banner.miss' : '.banner.good').count(), 1);
-      assert.strictEqual((await txt(host, '.opt.right .txt')).split('\n')[0].trim(), BY_TEXT.get(a1.q.trim()).a[0]);
+      assert.strictEqual((await txt(host, '.opt.right .txt')).split('\n')[0].trim(), a1.src.a[0]);
       assert.strictEqual(await p2.locator('.opt.wrong').count(), 1);
       assert.ok((await txt(host, '.fact')).length > 8);
       assert.strictEqual(await host.locator('.board li').count(), 3);
@@ -350,6 +354,56 @@ async function answerWhenOpen(page, how) {
     await off.close();
     ok('בלי אינטרנט: האתר נפתח מהמטמון, משחק יחיד עובד, ופתיחת חדר מציגה הודעה ברורה');
 
+    // ---------- שאלת היום, שאלות עם ציור וחבילת שאלות ----------
+    const pic = await phone(browser, 'pictures');
+    await pic.goto(B + '/');
+    await pic.waitForSelector('.daily .dopt');
+    assert.strictEqual(await pic.locator('.daily button.dopt').count(), 4);
+    await axe(pic, 'בית עם שאלת היום');
+    await pic.locator('.daily button.dopt').first().click();
+    await pic.waitForSelector('.daily .dopt.right');
+    assert.strictEqual(await pic.locator('.daily button.dopt').count(), 0, 'אחרי תשובה אי אפשר לענות שוב');
+    assert.ok((await pic.locator('.daily .dx').innerText()).length > 8, 'הסבר לשאלת היום');
+    await pic.reload();
+    await pic.waitForSelector('.daily .dopt.right'); // התשובה של היום נשמרת
+    // מסמנים את כל השאלות בלי ציור כ"כבר נשאלו", כך שמשחק יחיד יגיש רק דגלים
+    await pic.evaluate((ids) => localStorage.setItem('trv_seen', JSON.stringify(ids)), BANK.filter((q) => !q.img).map((q) => q.id));
+    await pic.reload();
+    await pic.click('[data-act="solo"]');
+    await pic.fill('#sn0', 'דגלן');
+    await pic.click('[data-fid="set-count-5"]');
+    await pic.click('[data-fid="set-secs-0"]');
+    await pic.click('[data-act="solo-start"]');
+    for (let i = 0; i < 5; i++) {
+      await pic.waitForSelector('.qimg svg');
+      const box = await pic.locator('.qimg svg').boundingBox();
+      assert.ok(box.width >= 150 && box.height >= 90, 'הדגל מוצג בגודל סביר');
+      if (i === 0) { await axe(pic, 'שאלה עם ציור'); await shot(pic, '12-flag'); }
+      const fa = await answerWhenOpen(pic, 'right');
+      assert.ok(fa.src.img, 'שאלת דגל');
+      await pic.locator('.opt').nth(fa.i).click();
+      await pic.waitForSelector('.banner.good');
+      assert.strictEqual(await pic.locator('.qimg svg').count(), 1, 'הדגל נשאר גם במסך התשובה');
+      await pic.click('[data-act="next"]');
+    }
+    await pic.waitForSelector('.winner');
+    // חבילת חגים במשחק יחיד: כל השאלות מהחבילה
+    await pic.evaluate(() => localStorage.removeItem('trv_seen'));
+    await pic.click('[data-fid="end-exit"]');
+    await pic.click('[data-fid="set-pack-hag"]');
+    await shot(pic, '13-pack');
+    await pic.click('[data-act="solo-start"]');
+    for (let i = 0; i < 5; i++) {
+      const ha = await answerWhenOpen(pic, 'right');
+      assert.ok(E.inPack(ha.src, 'hag'), 'שאלה מחוץ לחבילת החגים: ' + ha.q);
+      await pic.locator('.opt').nth(ha.i).click();
+      await pic.waitForSelector('.banner.good');
+      await pic.click('[data-act="next"]');
+    }
+    await pic.waitForSelector('.winner');
+    await pic.close();
+    ok('שאלת היום בעמוד הראשי (נשמרת ליום), שאלות עם ציור של דגל, וחבילת חגים במשחק יחיד');
+
     // ---------- דפים משפטיים ----------
     for (const [f, h] of [['privacy', 'מדיניות פרטיות'], ['terms', 'תנאי שימוש'], ['accessibility', 'הצהרת נגישות']]) {
       await solo.goto(`${B}/${f}.html`);
@@ -364,8 +418,9 @@ async function answerWhenOpen(page, how) {
     const kb = await phone(browser, 'kb', { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
     await kb.goto(B + '/');
     const seen = [];
-    for (let i = 0; i < 16; i++) { await kb.keyboard.press('Tab'); const f = await kb.evaluate(() => { const a = document.activeElement; if (a === document.body) return ''; const st = getComputedStyle(a); return (a.dataset.fid || a.getAttribute('href') || a.className) + '|' + (st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2 ? 'ring' : 'no-ring'); }); if (f) seen.push(f); }
-    for (const want of ['#app', 'name', 'create', 'code', 'join', 'solo', 'howto', 'share-site', '/terms.html', '/privacy.html', '/accessibility.html']) assert.ok(seen.some((s) => s.startsWith(want + '|')), 'לא הגעתי במקלדת אל: ' + want + ' · ' + seen.join(', '));
+    await kb.waitForSelector('.daily .dopt');
+    for (let i = 0; i < 20; i++) { await kb.keyboard.press('Tab'); const f = await kb.evaluate(() => { const a = document.activeElement; if (a === document.body) return ''; const st = getComputedStyle(a); return (a.dataset.fid || a.getAttribute('href') || a.className) + '|' + (st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2 ? 'ring' : 'no-ring'); }); if (f) seen.push(f); }
+    for (const want of ['#app', 'name', 'create', 'code', 'join', 'solo', 'howto', 'share-site', 'daily0', 'daily3', '/terms.html', '/privacy.html', '/accessibility.html']) assert.ok(seen.some((s) => s.startsWith(want + '|')), 'לא הגעתי במקלדת אל: ' + want + ' · ' + seen.join(', '));
     assert.ok(seen.every((s) => s.endsWith('|ring')), 'כל מה שמקבל מיקוד מסומן: ' + seen.filter((s) => !s.endsWith('|ring')).join(', '));
     // הגדלה: 200% (מסך צר של 640) בלי גלילה אופקית
     await kb.setViewportSize({ width: 320, height: 640 });

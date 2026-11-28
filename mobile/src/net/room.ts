@@ -1,7 +1,7 @@
 // חיבור לחדר חי בשרת המשחק. אותו שרת ואותם חדרים כמו באתר, כך שאפשר לשחק יחד מאפליקציה ומדפדפן.
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
-import type { Level, Result, Title } from '../data';
+import type { Level, Pack, QImg, Result, Title } from '../data';
 
 // בדפדפן (בדיקות) פונים לשרת שהגיש את הדף. באפליקציה תמיד לשרת האמיתי.
 export const BASE = Platform.OS === 'web' ? '' : 'https://trivia.roikodev.com';
@@ -9,8 +9,8 @@ export const SITE = 'https://trivia.roikodev.com';
 export const NAME = 'טריוויה - אונליין';
 
 export type Player = { id: string; name: string; avatar: string; color: string; score: number; streak: number; ok: number; online: boolean; best?: number; wrong?: number; miss?: number; tsum?: number };
-export type Settings = { count: number; secs: number; level: Level };
-export type Question = { text: string; opts: string[]; startsAt: number; endsAt: number; answered: string[]; mine: number | null };
+export type Settings = { count: number; secs: number; level: Level; pack?: Pack };
+export type Question = { text: string; opts: string[]; img?: QImg | null; startsAt: number; endsAt: number; answered: string[]; mine: number | null };
 export type Reveal = { n: number; id: string; correct: number; x: string; counts: number[]; results: Record<string, Result>; joke: string | null; jk: 'joke' | 'fact' | null; nextAt: number; lastQ: boolean };
 export type Final = { asked: number; titles: Title[]; best?: number; record?: boolean };
 // מצב המשחק כפי שמציירים אותו: מהשרת (חדר חי) או מהמנוע המקומי (משחק יחיד). אותה צורה בשניהם.

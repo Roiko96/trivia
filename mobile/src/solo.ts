@@ -1,9 +1,9 @@
 // משחק יחיד: אותו מנוע כמו בחדר החי, רץ כולו על הטלפון וגם בלי אינטרנט.
 // מפיק את אותה צורת מצב שהשרת שולח, כך שאותם מסכים מציירים את שניהם.
-import { AVATARS, BANK, COLORS, E, FACTS, JOKES, type BankQ, type Level, type Prepared, type Rnd, type Stats, type Title } from './data';
+import { AVATARS, BANK, COLORS, E, FACTS, JOKES, type BankQ, type Level, type Pack, type Prepared, type Rnd, type Stats, type Title } from './data';
 import type { GameState, Player, Reveal } from './net/room';
 
-export type SoloCfg = { names: string[]; count: number; secs: number; level: Level };
+export type SoloCfg = { names: string[]; count: number; secs: number; level: Level; pack: Pack };
 export type SoloDeps = {
   rnd: Rnd;
   emit: (s: GameState) => void;
@@ -20,7 +20,7 @@ type Game = {
   jokes: number[]; facts: number[]; breaks: number;
 };
 
-export const bestKey = (c: SoloCfg) => `${c.count}_${c.secs}_${c.level}`;
+export const bestKey = (c: SoloCfg) => `${c.count}_${c.secs}_${c.level}${c.pack !== 'all' ? '_' + c.pack : ''}`;
 
 // מנקה הגדרות שמורות: כל ערך שלא מוכר חוזר לברירת המחדל
 export function cleanCfg(raw: unknown): SoloCfg {
@@ -31,7 +31,8 @@ export function cleanCfg(raw: unknown): SoloCfg {
   if (names.length > 1 && count > 10) count = 10;
   const secs = r.secs === 0 || E.SECS.includes(r.secs as number) ? (r.secs as number) : 15;
   const level: Level = E.LEVELS.includes(r.level as Level) ? (r.level as Level) : 'mix';
-  return { names, count, secs, level };
+  const pack: Pack = E.PACK_KEYS.includes(r.pack as Pack) ? (r.pack as Pack) : 'all';
+  return { names, count, secs, level, pack };
 }
 
 export class Solo {
@@ -54,7 +55,7 @@ export class Solo {
     });
     const total = cfg.count * players.length;
     const seen = this.d.seen();
-    const picked = E.pickQuestions(BANK, { count: total, level: cfg.level, used: seen }, rnd);
+    const picked = E.pickQuestions(BANK, { count: total, level: cfg.level, pack: cfg.pack, used: seen }, rnd);
     this.d.saveSeen((picked.reset ? [] : seen).concat(picked.list.map((q) => q.id)).slice(-BANK.length));
     this.g = {
       players, cfg, list: picked.list, n: 0, total, per: cfg.count, phase: 'lobby', q: null, last: null, final: null,
@@ -139,9 +140,9 @@ export class Solo {
     const cur = this.cur(g);
     const showQ = g.q && (g.phase === 'ask' || g.phase === 'reveal');
     this.d.emit({
-      local: true, code: '', phase: g.phase, settings: { count: g.cfg.count, secs: g.cfg.secs, level: g.cfg.level }, hostId: cur.id, you: cur.id,
+      local: true, code: '', phase: g.phase, settings: { count: g.cfg.count, secs: g.cfg.secs, level: g.cfg.level, pack: g.cfg.pack }, hostId: cur.id, you: cur.id,
       players: g.players.map((p) => ({ ...p })), n: g.n, total: g.total,
-      q: showQ && g.q ? { text: g.q.text, opts: g.q.opts, startsAt: g.q.startsAt, endsAt: g.q.endsAt, answered: [], mine: g.q.mine } : null,
+      q: showQ && g.q ? { text: g.q.text, opts: g.q.opts, img: g.q.img, startsAt: g.q.startsAt, endsAt: g.q.endsAt, answered: [], mine: g.q.mine } : null,
       reveal: g.phase === 'reveal' ? g.last : null, final: g.phase === 'end' ? g.final : null, ts: Date.now(),
     });
   }

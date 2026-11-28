@@ -1,15 +1,17 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import type { Routes } from '../../App';
 import { cleanName } from '../data';
 import { warn } from '../haptics';
+import { useInvite } from '../links';
 import { NAME, SITE, cleanCode } from '../net/room';
 import { useRoom } from '../roomStore';
 import { useSolo } from '../soloStore';
 import { C, PAD, R } from '../theme';
 import { Button, Card, Press, Screen, Txt } from '../ui/base';
+import { Daily } from '../ui/Daily';
 
 const open = (url: string) => { Linking.openURL(url).catch(() => {}); };
 
@@ -24,19 +26,32 @@ export default function Home({ navigation }: NativeStackScreenProps<Routes, 'Hom
   // הודעה שהגיעה מהחדר (נסגר, הוסרת, עמוס) מוצגת כאן
   useEffect(() => { if (room.notice && !room.session) { setNote(room.notice); room.clearNotice(); } }, [room, room.notice, room.session]);
 
-  const go = async (make: boolean) => {
+  const go = async (make: boolean, withCode = code) => {
     if (busy) return;
     const n = cleanName(solo.name);
     if (!n) { setNote('קודם כותבים שם או כינוי'); warn(); return; }
-    if (!make && cleanCode(code).length !== 4) { setNote('קוד החדר הוא ארבע אותיות באנגלית'); warn(); return; }
+    if (!make && cleanCode(withCode).length !== 4) { setNote('קוד החדר הוא ארבע אותיות באנגלית'); warn(); return; }
     setBusy(true);
     setNote('');
-    const err = make ? await room.create(n) : await room.join(code, n);
+    const err = make ? await room.create(n) : await room.join(withCode, n);
     setBusy(false);
     if (err) { setNote(err); warn(); return; }
     setCode('');
     navigation.navigate('Room');
   };
+
+  // קישור לחדר שנפתח באפליקציה: מי שכבר כתב שם נכנס ישר, ומי שלא רואה את הקוד מוכן ורק מוסיף שם
+  const [invite, doneInvite] = useInvite();
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    if (!invite || !solo.ready || !room.ready) return;
+    doneInvite();
+    if (room.session) { if (room.session.code !== invite) setNote(`כבר נמצאים בחדר ${room.session.code}. כדי להצטרף לחדר ${invite} יוצאים קודם מהחדר הנוכחי.`); return; }
+    if (!navigation.isFocused()) return; // באמצע משחק יחיד לא קופצים לחדר
+    setCode(invite);
+    if (cleanName(solo.name)) goRef.current(false, invite); else setNote(`הוזמנת לחדר ${invite} 🎉 כותבים שם ולוחצים "מצטרפים"`);
+  }, [invite, doneInvite, solo.ready, solo.name, room.ready, room.session, navigation]);
 
   return (
     <Screen>
@@ -72,6 +87,8 @@ export default function Home({ navigation }: NativeStackScreenProps<Routes, 'Hom
             <View style={s.fill}><Button testID="guide" small kind="ghost" title="📖 הוראות" onPress={() => navigation.navigate('Guide')} /></View>
             <View style={s.fill}><Button testID="share-app" small kind="ghost" title="📲 שיתוף" onPress={() => { Share.share({ message: `${NAME}: פותחים חדר, שולחים קוד, וכולם עונים ביחד בלייב מהטלפון\n${SITE}` }).catch(() => {}); }} /></View>
           </View>
+
+          <Daily />
 
           <Txt style={s.consent}>בכניסה למשחק מסכימים לתנאי השימוש ולמדיניות הפרטיות.</Txt>
           <View style={s.legal}>

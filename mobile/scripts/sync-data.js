@@ -7,7 +7,7 @@ const path = require('path');
 const root = path.join(__dirname, '..', '..', 'public');
 const out = path.join(__dirname, '..', 'src', 'data');
 const check = process.argv.includes('--check');
-const files = ['engine.js', 'questions.js'];
+const files = ['engine.js', 'questions.js', 'qrcode.js']; // qrcode.js: מחולל קוד ה-QR של האתר, לקוד ההזמנה בלובי
 
 let bad = 0;
 fs.mkdirSync(out, { recursive: true });

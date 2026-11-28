@@ -3,7 +3,8 @@
 'use strict';
 const B = process.argv[2] || 'http://127.0.0.1:8788';
 const { BANK } = require('./public/questions.js');
-const BY_TEXT = new Map(BANK.map((q) => [q.q, q]));
+const keyOf = (text, img) => String(text).trim() + (img && img.alt ? '|' + img.alt : ''); // כמה שאלות עם ציור חולקות אותו ניסוח, אז המפתח כולל גם את תיאור הציור
+const BY_TEXT = new Map(BANK.map((q) => [keyOf(q.q, q.img), q]));
 let pass = 0, fail = 0;
 const check = (ok, name) => { if (ok) { pass++; console.log('    V ' + name); } else { fail++; console.log('    X ' + name); } return ok; };
 const post = (p, b) => fetch(B + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b), signal: AbortSignal.timeout(8000) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
@@ -52,7 +53,7 @@ function listen(code, token) {
       const s = await L[0].until((x) => x.phase === 'ask' && x.n === qi, 20000, 'שאלה ' + (qi + 1));
       await L[1].until((x) => x.phase === 'ask' && x.n === qi, 8000, 'שאלה אצל שחקן שני');
       if (/"correct"|"x":|"results"/.test(L[1].raw) || /"correct"|"x":|"results"/.test(L[0].raw)) leak = true;
-      const src = BY_TEXT.get(s.q.text);
+      const src = BY_TEXT.get(keyOf(s.q.text, s.q.img));
       const right = src ? s.q.opts.indexOf(src.a[0]) : -1;
       if (right < 0) throw new Error('שאלה שלא מהמאגר');
       await sleep(Math.max(0, s.q.startsAt - s.ts) + 60);

@@ -96,7 +96,7 @@ function publicState(room, token) {
     n: room.n,
     total: room.total,
     q: showQ ? {
-      text: q.text, opts: q.opts, startsAt: q.startsAt, endsAt: q.endsAt,
+      text: q.text, opts: q.opts, img: (BY_ID.get(q.id) || {}).img || null, startsAt: q.startsAt, endsAt: q.endsAt,
       answered: Object.keys(q.answers),
       mine: me && q.answers[me.id] ? q.answers[me.id].c : null,
     } : null,
@@ -195,7 +195,7 @@ function setQuestion(room) {
 }
 
 function startGame(room) {
-  const picked = E.pickQuestions(BANK, { count: room.settings.count, level: room.settings.level, used: room.used }, rnd);
+  const picked = E.pickQuestions(BANK, { count: room.settings.count, level: room.settings.level, pack: room.settings.pack || 'all', used: room.used }, rnd);
   if (picked.reset) room.used = [];
   room.ids = picked.list.map((q) => q.id);
   room.used = room.used.concat(room.ids).slice(-BANK.length);
@@ -284,6 +284,7 @@ function act(room, me, b) {
       if (b.count != null) { if (!E.COUNTS.includes(b.count)) return 'מספר שאלות לא תקין'; room.settings.count = b.count; }
       if (b.secs != null) { if (!E.SECS.includes(b.secs)) return 'זמן לא תקין'; room.settings.secs = b.secs; }
       if (b.level != null) { if (!E.LEVELS.includes(b.level)) return 'רמה לא תקינה'; room.settings.level = b.level; }
+      if (b.pack != null) { if (!E.PACK_KEYS.includes(b.pack)) return 'חבילה לא תקינה'; room.settings.pack = b.pack; }
       return null;
     }
     case 'avatar': {
@@ -431,7 +432,7 @@ setInterval(() => {
 }, 10 * 60e3).unref();
 
 // ---------- שאלת היום (לווידג׳טים ולאפליקציה): אותה שאלה לכולם באותו יום ----------
-const EASY = BANK.filter((q) => q.d === 1);
+const EASY = BANK.filter((q) => q.d === 1 && !q.img); // שאלת היום: קלה ובלי תמונה, כדי שתתאים גם לווידג׳ט
 function daily(day) {
   let seed = hash('trivia:' + day);
   const next = (n) => { seed = (seed + 0x6D2B79F5) >>> 0; let x = seed; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return Math.floor((((x ^ (x >>> 14)) >>> 0) / 4294967296) * n); };
@@ -440,6 +441,19 @@ function daily(day) {
 }
 
 // ---------- http ----------
+const APP_ID = 'com.roikodev.trivia';
+const AASA = JSON.stringify({ applinks: { apps: [], details: [{ appID: '22UJU5D3F4.' + APP_ID, paths: ['/????'], appIDs: ['22UJU5D3F4.' + APP_ID], components: [{ '/': '/????', comment: 'room link' }] }] } });
+// אנדרואיד מאמת את הקישורים לפי טביעת מפתח החתימה, שנודעת רק אחרי הבנייה הראשונה.
+// שמים אותה בקובץ data/android-fingerprints.txt (טביעה בשורה), בלי להפעיל מחדש. עד אז הרשימה ריקה.
+let linksCache = { at: 0, body: '[]' };
+function assetLinks() {
+  if (now() - linksCache.at < 60e3) return linksCache.body;
+  let prints = [];
+  try { prints = fs.readFileSync(path.join(DATA_DIR, 'android-fingerprints.txt'), 'utf8').split(/\s+/).filter((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x)); } catch { /* עוד אין */ }
+  const body = JSON.stringify(prints.length ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: APP_ID, sha256_cert_fingerprints: prints } }] : []);
+  linksCache = { at: now(), body };
+  return body;
+}
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg',
@@ -510,6 +524,16 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === '/api/health') return json(res, 200, { ok: true, rooms: rooms.size, questions: BANK.length, live: totalStreams, cap: MAX_CONNS, lag: lagMs });
 
+    // קישור לחדר (https://trivia.roikodev.com/ABCD) נפתח ישר באפליקציה אצל מי שהתקין אותה. בלי האפליקציה: האתר הרגיל.
+    if (p === '/.well-known/apple-app-site-association' || p === '/apple-app-site-association') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' });
+      return res.end(AASA);
+    }
+    if (p === '/.well-known/assetlinks.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600' });
+      return res.end(assetLinks());
+    }
+
     if (p === '/api/daily' && req.method === 'GET') {
       const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' });
@@ -536,7 +560,7 @@ const server = http.createServer(async (req, res) => {
       if (crowded()) return json(res, 503, { error: 'השרת עמוס כרגע. מנסים שוב בעוד דקה' });
       const room = {
         code: newCode(), createdAt: now(), updatedAt: now(), ownerId: null,
-        phase: 'lobby', settings: { count: 10, secs: 15, level: 'mix' },
+        phase: 'lobby', settings: { count: 10, secs: 15, level: 'mix', pack: 'all' },
         players: [], ids: [], n: 0, total: 0, q: null, last: null, final: null, used: [], jokes: [], games: 0,
       };
       const me = addPlayer(room, name, token);

@@ -292,3 +292,22 @@ button.opt:active { transform: scale(.98); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ציור לשאלה (דגלים) */
+.qimg { display: grid; place-items: center; margin: 4px auto 0; }
+.qimg svg { display: block; width: min(62%, 250px); height: auto; border-radius: 8px; border: 1px solid var(--sep); box-shadow: var(--shadow); background: #fff; }
+.qimg + .qtext { min-height: 0; padding-top: 12px; }
+.qimg + .qsmall { margin-top: 10px; }
+
+/* שאלת היום בעמוד הראשי */
+.daily .dq { font-size: 19px; font-weight: 700; line-height: 1.35; margin: 4px 0 12px; }
+.dopts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dopt { min-height: 48px; padding: 10px 12px; border-radius: 14px; border: 2px solid transparent; background: var(--fill); color: var(--label); font: inherit; font-size: 16px; font-weight: 700; text-align: center; display: grid; place-items: center; }
+button.dopt { cursor: pointer; }
+button.dopt:active { transform: scale(.97); }
+.dopt.right { background: var(--good); color: #fff; }
+.dopt.wrong { background: var(--bad); color: #fff; }
+.dopt.dim { color: var(--label2); }
+.daily .dx { margin-top: 12px; font-size: 16px; }
+.daily .hint { margin-top: 4px; }
+@media (max-width: 340px) { .dopts { grid-template-columns: 1fr; } }

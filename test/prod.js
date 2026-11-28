@@ -8,7 +8,10 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const { BANK } = require('../public/questions.js');
 const B = (process.argv[2] || 'https://trivia.roikodev.com').replace(/\/$/, '');
 const SHOTS = process.argv[3] || '';
-const BY_TEXT = new Map(BANK.map((q) => [q.q, q]));
+const keyOf = (text, img) => String(text).trim() + (img && img.alt ? '|' + img.alt : ''); // כמה שאלות עם ציור חולקות אותו ניסוח, אז המפתח כולל גם את תיאור הציור
+const BY_TEXT = new Map(BANK.map((q) => [keyOf(q.q, q.img), q]));
+async function qKey(page) { const alt = (await page.locator('.qimg').count()) ? await page.locator('.qimg').first().getAttribute('aria-label') : ''; return keyOf(await page.locator('.qtext, .qsmall').first().innerText(), { alt }); }
+
 let n = 0;
 const ok = (name) => { n++; console.log('  V ' + name); };
 const errors = [];
@@ -25,7 +28,7 @@ const shot = async (page, file) => { if (SHOTS) await page.screenshot({ path: pa
 const txt = (page, sel) => page.locator(sel).first().innerText();
 async function pick(page, how) {
   await page.waitForSelector('.opts:not(.wait):not(.done) .opt', { timeout: 20000 });
-  const src = BY_TEXT.get((await txt(page, '.qtext')).trim());
+  const src = BY_TEXT.get(await qKey(page));
   assert.ok(src, 'השאלה שבאתר לא נמצאת במאגר שבמאגר הקוד: גרסה ישנה באוויר?');
   const opts = await page.locator('.opt .txt').allInnerTexts();
   const right = opts.findIndex((o) => o.trim() === src.a[0]);

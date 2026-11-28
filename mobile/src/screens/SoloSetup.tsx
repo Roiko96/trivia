@@ -2,7 +2,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import type { Routes } from '../../App';
-import { E, cleanName, type Level } from '../data';
+import { E, PACK_OPTS, cleanName, type Level } from '../data';
 import { warn } from '../haptics';
 import { useSolo } from '../soloStore';
 import { C, PAD, R } from '../theme';
@@ -29,7 +29,7 @@ export default function SoloSetup({ navigation }: NativeStackScreenProps<Routes,
       list[i] = 'אני';
     }
     if (!many && list[0] !== 'אני') solo.setName(list[0]);
-    solo.start({ names: list, count, secs: c.secs, level: c.level });
+    solo.start({ names: list, count, secs: c.secs, level: c.level, pack: c.pack });
     navigation.replace('SoloGame');
   };
 
@@ -53,6 +53,7 @@ export default function SoloSetup({ navigation }: NativeStackScreenProps<Routes,
             <Pills id="count" title={many ? 'שאלות לכל שחקן' : 'מספר שאלות'} options={E.COUNTS.filter((v) => !many || v <= 10).map((v) => [v, String(v)] as [number, string])} value={count} onPick={(v) => set({ count: v })} />
             <Pills id="secs" title="שניות לשאלה" options={E.SECS.map((v) => [v, String(v)] as [number, string]).concat([[0, 'בלי שעון']])} value={c.secs} onPick={(v) => set({ secs: v })} />
             <Pills id="level" title="רמה" options={LEVEL_OPTS} value={c.level} onPick={(v) => set({ level: v })} />
+            <Pills id="pack" title="חבילת שאלות" options={PACK_OPTS} value={c.pack} onPick={(v) => set({ pack: v })} />
           </Card>
           <Txt testID="solo-note" style={[s.note, !!note && s.bad]} accessibilityLiveRegion="polite">{note || ' '}</Txt>
         </ScrollView>
