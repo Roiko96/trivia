@@ -341,13 +341,20 @@ async function edges() {
   assert.deepStrictEqual(d1, d2);
   assert.strictEqual(d1.opts[d1.correct], BY_TEXT.get(d1.text).a[0]);
   assert.strictEqual(BY_TEXT.get(d1.text).d, 2, 'שאלת היום ברמה בינונית');
-  // הכרטיס "עוד משחק מאיתנו" באפליקציה נדלק ונכבה מהשרת, בלי הפעלה מחדש ובלי גרסה חדשה
-  assert.strictEqual(d1.promo, true);
-  fs.writeFileSync(path.join(DATA, 'promo-off'), '');
-  assert.strictEqual((await fetch(B + '/api/daily').then((r) => r.json())).promo, false);
-  fs.rmSync(path.join(DATA, 'promo-off'));
-  assert.strictEqual((await fetch(B + '/api/daily').then((r) => r.json())).promo, true);
-  ok('שאלת היום: אותה שאלה לכולם, עם תשובה נכונה מסומנת');
+  // כמה ענו נכון היום: ספירה בלבד, רק לתאריך של היום, ובלי שום פרט על מי שענה
+  assert.strictEqual(d1.n, 0); assert.strictEqual(d1.ok, 0); assert.ok(!('promo' in d1));
+  const wrong = (d1.correct + 1) % 4;
+  assert.deepStrictEqual((await post('/api/daily/answer', { date: d1.date, pick: d1.correct })).body, { date: d1.date, n: 1, ok: 1 });
+  assert.deepStrictEqual((await post('/api/daily/answer', { date: d1.date, pick: wrong })).body, { date: d1.date, n: 2, ok: 1 });
+  assert.strictEqual((await post('/api/daily/answer', { date: '2020-01-01', pick: d1.correct })).body.n, 2, 'תאריך ישן לא נספר');
+  assert.strictEqual((await post('/api/daily/answer', { date: d1.date, pick: 7 })).body.n, 2, 'בחירה לא חוקית לא נספרת');
+  assert.strictEqual((await post('/api/daily/answer', { date: d1.date, pick: d1.correct, token: 'qa-x' })).body.n, 2, 'בדיקות לא נספרות');
+  const d3 = await fetch(B + '/api/daily').then((r) => r.json());
+  assert.strictEqual(d3.n, 2); assert.strictEqual(d3.ok, 1);
+  await sleep(1800);
+  const saved = fs.readFileSync(path.join(DATA, 'daily.json'), 'utf8');
+  assert.deepStrictEqual(JSON.parse(saved), { date: d1.date, n: 2, ok: 1 });
+  ok('שאלת היום: אותה שאלה לכולם, עם תשובה נכונה מסומנת, וספירה אנונימית של כמה ענו נכון');
 }
 
 async function packsAndPictures() {

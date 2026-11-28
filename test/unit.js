@@ -175,10 +175,10 @@ t(`מאגר: ${BANK.length} שאלות תקינות`, () => {
 });
 
 t('חבילות שאלות: כל חבילה מגישה רק את הנושאים שלה, וחבילה קטנה מדי מושלמת מהתערובת בלי חזרות', () => {
-  assert.deepStrictEqual(E.PACK_KEYS, ['all', 'hag', 'party', 'il', 'life', 'hanuka']);
-  for (const pack of ['hag', 'party', 'il', 'life', 'hanuka']) {
+  assert.deepStrictEqual(E.PACK_KEYS, ['all', 'hag', 'party', 'il', 'life', 'hanuka', 'purim', 'pesach']);
+  for (const pack of ['hag', 'party', 'il', 'life', 'hanuka', 'purim', 'pesach']) {
     const size = BANK.filter((q) => E.inPack(q, pack)).length;
-    assert.ok(size >= (pack === 'hanuka' ? 30 : 40), `חבילה ${pack}: רק ${size} שאלות`);
+    assert.ok(size >= (['hanuka', 'purim', 'pesach'].includes(pack) ? 30 : 40), `חבילה ${pack}: רק ${size} שאלות`);
     const got = E.pickQuestions(BANK, { count: 20, level: 'mix', pack, used: [] }, rnd).list;
     assert.strictEqual(got.length, 20);
     assert.ok(got.every((q) => E.inPack(q, pack)), 'שאלה מחוץ לחבילה ' + pack);

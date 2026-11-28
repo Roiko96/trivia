@@ -27,7 +27,7 @@
   const COUNT_OPTS = E.COUNTS.map((v) => [v, String(v)]);
   const SECS_OPTS = E.SECS.map((v) => [v, String(v)]);
   const LEVEL_OPTS = [['mix', 'מעורב'], ['hard', 'קשה'], ['easy', 'קל, למשפחה']];
-  const PACK_OPTS = [['all', 'הכול'], ['hanuka', 'חנוכה'], ['life', 'על החיים'], ['party', 'מסיבה'], ['il', 'ישראל'], ['hag', 'חגים ומסורת']];
+  const PACK_OPTS = [['all', 'הכול'], ['hanuka', 'חנוכה'], ['purim', 'פורים'], ['pesach', 'פסח'], ['life', 'על החיים'], ['party', 'מסיבה'], ['il', 'ישראל'], ['hag', 'חגים ומסורת']];
   const packName = (p) => (PACK_OPTS.find((x) => x[0] === p) || PACK_OPTS[0])[1];
   const SITE = 'טריוויה - אונליין';
   const OK_WORDS = ['נכון!', 'בול!', 'יש!', 'מדויק!', 'יפה מאוד!', 'איזה ראש!', 'פגיעה בול!'];
@@ -132,8 +132,12 @@
   });
   $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
 
+  // חסימת שחקן: השם, הדמות והתגובות שלו מוסתרים אצלך בלבד, בחדר הזה. נשמר על המכשיר עד שיוצאים מהחדר
+  const BLK = new Set();
+  const mask = (d) => (d && !d.local && BLK.size ? Object.assign({}, d, { players: d.players.map((p) => (BLK.has(p.id) ? Object.assign({}, p, { name: 'שחקן חסום', avatar: '🚫' }) : p)) }) : d);
+  function loadBlocked(code) { BLK.clear(); const j = LS.json('trv_blk', null); if (j && j.code === code && Array.isArray(j.ids)) j.ids.slice(0, 20).forEach((id) => BLK.add(String(id))); }
   function floater(d) {
-    const rx = RX[d.emoji]; if (!rx) return;
+    const rx = RX[d.emoji]; if (!rx || BLK.has(d.from)) return;
     const el = document.createElement('div');
     el.className = 'floater';
     el.style.insetInlineStart = 8 + rnd(72) + '%';
@@ -195,7 +199,8 @@
     Solo.stop();
     closeSheet();
     releaseWake();
-    S.room = null; S.local = false; S.code = ''; S.picked = null; S.view = 'home';
+    S.room = null; S.raw = null; S.local = false; S.code = ''; S.picked = null; S.view = 'home';
+    BLK.clear(); LS.del('trv_blk');
     LS.del('trv_room');
     if (location.pathname !== '/') history.replaceState(null, '', '/');
     render();
@@ -213,6 +218,7 @@
       else await api('/api/join', { code, name, token: S.token });
       S.code = c; S.local = false; S.room = null; S.view = 'game'; S.pending = '';
       LS.set('trv_room', c);
+      loadBlocked(c);
       history.replaceState(null, '', '/' + c);
       guardBack();
       render();
@@ -226,6 +232,8 @@
 
   function onState(d) {
     const prev = S.room;
+    S.raw = d;
+    d = mask(d);
     S.room = d;
     if (!prev || prev.n !== d.n || prev.phase !== d.phase) {
       if (d.phase === 'ask') { S.picked = null; S.wasPre = true; }
@@ -252,6 +260,21 @@
   const Solo = {
     g: null, timer: null,
     stop() { clearTimeout(this.timer); this.timer = null; this.g = null; },
+    // משחק שנקטע (רענון, סגירת הדף): נשמר על המכשיר אחרי כל שלב, ואפשר להמשיך אותו מהעמוד הראשי עד שבוע
+    saved() {
+      const j = LS.json('trv_game', null);
+      if (!j || !j.g || !(Date.now() - j.at < 7 * 864e5)) return null;
+      const g = j.g, list = Array.isArray(g.list) ? g.list.map((id) => BANK.find((q) => q.id === id)) : [];
+      if (!list.length || list.some((q) => !q) || !Array.isArray(g.players) || !g.players.length || list.length !== g.total || !(g.n >= 0 && g.n < g.total) || !['pass', 'ask', 'reveal'].includes(g.phase) || !g.q) return null;
+      return Object.assign({}, g, { list });
+    },
+    resume() {
+      const g = this.saved(); if (!g) return false;
+      this.stop();
+      this.g = g;
+      if (g.phase === 'ask') { g.q.mine = null; this.open(); } else this.push(); // שאלה שנקטעה באמצע נפתחת מחדש, עם שעון מלא
+      return true;
+    },
     start(cfg) {
       this.stop();
       const first = rnd(AVATARS.length);
@@ -321,6 +344,7 @@
     push() {
       const g = this.g, cur = this.cur();
       const showQ = g.q && (g.phase === 'ask' || g.phase === 'reveal');
+      if (g.phase === 'end') LS.del('trv_game'); else LS.set('trv_game', JSON.stringify({ at: Date.now(), g: Object.assign({}, g, { list: g.list.map((q) => q.id) }) }));
       S.offset = 0;
       onState({
         local: true, code: '', phase: g.phase, settings: g.cfg, hostId: cur.id, you: cur.id,
@@ -347,6 +371,7 @@
   function vHome() {
     const saved = LS.get('trv_room', '');
     const invited = S.pending;
+    const cut = Solo.saved();
     return `<header class="hero">
         <div class="logo" aria-hidden="true"><span>?</span><i class="d0"></i><i class="d1"></i><i class="d2"></i><i class="d3"></i></div>
         <h1>${SITE}</h1>
@@ -368,6 +393,7 @@
         </div>`}
       </section>
       ${invited ? '' : `${saved ? `<button class="btn gray" data-act="rejoin" data-fid="rejoin">חזרה לחדר <span dir="ltr">${esc(saved)}</span></button>` : ''}
+      ${cut ? `<button class="btn gray" data-act="resume" data-fid="resume">ממשיכים את המשחק היחיד שנקטע (שאלה ${cut.n + 1} מתוך ${cut.total})</button>` : ''}
       <button class="btn glass" data-act="solo" data-fid="solo"><span aria-hidden="true">📱</span> משחק יחיד, על הטלפון הזה</button>
       <div class="btn-row">
         <button class="btn gray small" data-act="howto" data-fid="howto"><span aria-hidden="true">📖</span> הוראות</button>
@@ -391,7 +417,10 @@
       <div class="dopts" role="group" aria-label="תשובות לשאלת היום">${d.opts.map((o, i) => (mine == null
     ? `<button class="dopt" data-act="daily" data-v="${i}" data-fid="daily${i}">${esc(o)}</button>`
     : `<div class="dopt${i === d.correct ? ' right' : i === mine ? ' wrong' : ' dim'}">${i === d.correct ? '<span aria-hidden="true">✓ </span>' : i === mine ? '<span aria-hidden="true">✗ </span>' : ''}${esc(o)}${i === d.correct ? '<span class="sr"> · התשובה הנכונה</span>' : ''}${i === mine ? '<span class="sr"> · התשובה שלך</span>' : ''}</div>`)).join('')}</div>
-      ${mine == null ? '' : `<p class="dx">${mine === d.correct ? 'נכון! ' : ''}${esc(d.x)}</p><p class="hint">מחר מחכה כאן שאלה חדשה.</p>`}
+      ${mine == null ? '' : `<p class="dx">${mine === d.correct ? 'נכון! ' : ''}${esc(d.x)}</p>
+      ${d.n >= 5 ? `<p class="dstat" data-fid="dstat"><b>${Math.round((d.ok / d.n) * 100)}%</b> ענו נכון היום (${d.n} עונים)</p>` : ''}
+      ${st.total > 0 ? `<p class="dstat" data-fid="drec">השיא שלך: רצף של ${st.best || 1} ${(st.best || 1) === 1 ? 'יום' : 'ימים'} · ${st.total} תשובות נכונות עד היום</p>` : ''}
+      <p class="hint">מחר מחכה כאן שאלה חדשה.</p>`}
     </section>`;
   }
 
@@ -612,9 +641,9 @@
     const r = S.room; if (!r) return;
     const host = r.hostId === r.you;
     openSheet(`שחקנים בחדר (${r.players.length})`, `<ul class="plist rows">${r.players.map((p) => `<li>${ava(p)}<span class="pn">${esc(p.name)}${p.id === r.hostId ? ' <span class="tagc">מארח</span>' : ''}</span>
-      ${p.id === r.you ? '<span class="tagc me">את/ה</span>' : `${host ? `<button class="btn gray tiny" data-act="kick" data-v="${esc(p.id)}" aria-label="הסרה של ${esc(p.name)} מהחדר">הסרה</button>` : ''}<button class="btn gray tiny" data-act="report" data-v="${esc(p.id)}" aria-label="דיווח על ${esc(p.name)}">דיווח</button>`}</li>`).join('')}</ul>
+      ${p.id === r.you ? '<span class="tagc me">את/ה</span>' : `${host ? `<button class="btn gray tiny" data-act="kick" data-v="${esc(p.id)}" aria-label="הסרה של ${esc(p.name)} מהחדר">הסרה</button>` : ''}<button class="btn gray tiny" data-act="report" data-v="${esc(p.id)}" aria-label="דיווח על ${esc(p.name)}">דיווח</button><button class="btn gray tiny" data-act="block" data-v="${esc(p.id)}" aria-pressed="${BLK.has(p.id)}" aria-label="${BLK.has(p.id) ? 'ביטול החסימה' : `חסימה של ${esc(p.name)}`}">${BLK.has(p.id) ? 'ביטול חסימה' : 'חסימה'}</button>`}</li>`).join('')}</ul>
       ${host ? `<button class="btn gray" data-act="lock" data-v="${r.settings.locked ? '0' : '1'}" data-fid="lock">${r.settings.locked ? '<span aria-hidden="true">🔓</span> פתיחת החדר למצטרפים חדשים' : '<span aria-hidden="true">🔒</span> נעילת החדר: בלי מצטרפים חדשים'}</button>` : ''}
-      <p class="hint">דיווח נשלח אלינו עם קוד החדר ושני הכינויים. מארח החדר יכול להסיר שחקן. הסרה גם נועלת את החדר, כדי שמי שהוסר לא יחזור עם הקוד.</p>`);
+      <p class="hint">דיווח נשלח אלינו עם קוד החדר ושני הכינויים. חסימה מסתירה אצלך את השם, הדמות והתגובות של שחקן. מארח החדר יכול להסיר שחקן. הסרה גם נועלת את החדר, כדי שמי שהוסר לא יחזור עם הקוד.</p>`);
   }
   function sheetAvatar() {
     const r = S.room; if (!r) return;
@@ -668,7 +697,10 @@
       // רצף: עוד יום ברצף רק אם ענינו נכון גם אתמול
       const y = new Date(new Date(d.date + 'T12:00:00Z').getTime() - 864e5).toISOString().slice(0, 10);
       const streak = ok ? (st.date === y && st.ok ? (st.streak || 0) + 1 : 1) : 0;
-      LS.set('trv_daily', JSON.stringify({ date: d.date, pick, ok, streak }));
+      // שיאים אישיים (נשמרים רק כאן): הרצף הארוך ביותר, וכמה תשובות נכונות עד היום
+      LS.set('trv_daily', JSON.stringify({ date: d.date, pick, ok, streak, best: Math.max(Number(st.best) || 0, streak), total: (Number(st.total) || 0) + (ok ? 1 : 0) }));
+      // לשרת נשלחת רק הבחירה, בלי שם ובלי מזהה, כדי להציג כמה ענו נכון היום
+      api('/api/daily/answer', { date: d.date, pick }).then((j) => { if (S.daily === d && j && j.date === d.date) { d.n = j.n; d.ok = j.ok; if (S.view === 'home') render(); } }).catch(() => {});
       vibrate(ok ? 30 : [50, 40, 50]); Snd.play(ok ? 'ok' : 'bad');
       announce(ok ? `נכון! ${d.x}` : `לא נכון. התשובה הנכונה: ${d.opts[d.correct]}. ${d.x}`);
       render();
@@ -684,7 +716,13 @@
     rejoin: () => enterRoom(LS.get('trv_room', ''), false),
     howto: sheetHowto,
     'share-site': () => share(SITE, `${SITE}: פותחים חדר, שולחים קוד, וכולם עונים ביחד בלייב מהטלפון`, location.origin),
-    solo: () => { Solo.stop(); S.room = null; S.local = false; if (!S.solo.names[0]) S.solo.names[0] = S.name; if (S.view === 'home') guardBack(); S.view = 'solo-setup'; render(); },
+    resume: () => {
+      if (!Solo.saved()) { LS.del('trv_game'); return render(); }
+      disconnect(); S.room = null; S.local = true; S.code = ''; S.view = 'game';
+      keepAwake(); guardBack();
+      Solo.resume();
+    },
+    solo: () => { if (S.local) LS.del('trv_game'); Solo.stop(); S.room = null; S.local = false; if (!S.solo.names[0]) S.solo.names[0] = S.name; if (S.view === 'home') guardBack(); S.view = 'solo-setup'; render(); },
     'solo-add': () => { readSoloNames(); if (S.solo.names.length < 6) S.solo.names.push(''); if (S.solo.count > 10) S.solo.count = 10; render(); const i = $(`#sn${S.solo.names.length - 1}`); if (i) i.focus(); },
     'solo-del': (v) => { readSoloNames(); S.solo.names.splice(Number(v), 1); render(); },
     'solo-start': () => {
@@ -724,6 +762,14 @@
     kick: (v) => { closeSheet(); act('kick', { id: v }).then(() => toast('השחקן הוסר, והחדר ננעל למצטרפים חדשים')).catch(() => {}); },
     lock: (v) => { closeSheet(); act('lock', { on: v === '1' }).then(() => toast(v === '1' ? 'החדר ננעל: אף אחד חדש לא מצטרף' : 'החדר נפתח למצטרפים חדשים')).catch(() => {}); },
     report: (v) => { closeSheet(); act('report', { id: v }).then(() => toast('הדיווח התקבל, תודה')).catch(() => {}); },
+    block: (v) => {
+      closeSheet();
+      const on = !BLK.has(v);
+      if (on) BLK.add(v); else BLK.delete(v);
+      LS.set('trv_blk', JSON.stringify({ code: S.code, ids: Array.from(BLK) }));
+      if (S.raw) { onState(S.raw); render(); }
+      toast(on ? 'השחקן נחסם: השם והתגובות שלו מוסתרים אצלך' : 'החסימה בוטלה');
+    },
     wa: () => window.open(`https://wa.me/?text=${encodeURIComponent(roomText())}`, '_blank', 'noopener'),
     'share-room': () => share(SITE, roomText().replace(/\n[^\n]*$/, ''), roomUrl()),
     copy: () => copy(roomUrl(), 'הקישור הועתק ✅'),
@@ -739,6 +785,7 @@
     leave: () => { if (S.view === 'solo-setup') return goHome(); if (S.room && S.room.phase === 'lobby' && S.room.players.length === 1) return ACTS['leave-yes'](); sheetLeave(); },
     'leave-yes': () => {
       closeSheet();
+      if (S.local) LS.del('trv_game');
       if (S.local || !S.code) return goHome();
       const code = S.code;
       api('/api/act', { code, token: S.token, type: 'leave' }).catch(() => {});

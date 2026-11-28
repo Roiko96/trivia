@@ -458,6 +458,17 @@ function daily(day) {
   return { date: day, text: q.text, opts: q.opts, correct: q.correct, x: q.x };
 }
 
+// שאלת היום: כמה ענו וכמה צדקו היום. ספירה בלבד, מתאפסת בכל יום, נשמרת בקובץ data/daily.json
+const DAILY_FILE = path.join(DATA_DIR, 'daily.json');
+let dstat = { date: '', n: 0, ok: 0 };
+let dailyTimer = null;
+const dailyLimiter = new Map(); // כמה תשובות נספרו היום מכל כתובת (עד 30, כדי שאי אפשר יהיה לנפח את הספירה)
+const dayNow = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+function dstatFor(day) { if (dstat.date !== day) { dstat = { date: day, n: 0, ok: 0 }; dailyLimiter.clear(); } return dstat; }
+function writeDaily() { try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(DAILY_FILE + '.tmp', JSON.stringify(dstat)); fs.renameSync(DAILY_FILE + '.tmp', DAILY_FILE); } catch (e) { console.error('daily save failed', e.message); } }
+function saveDaily() { if (!dailyTimer) { dailyTimer = setTimeout(() => { dailyTimer = null; writeDaily(); }, 1500); dailyTimer.unref(); } }
+try { const d = JSON.parse(fs.readFileSync(DAILY_FILE, 'utf8')); if (d && typeof d.date === 'string' && d.n >= 0 && d.ok >= 0 && d.ok <= d.n) dstat = { date: d.date, n: d.n, ok: d.ok }; } catch { /* עוד אין */ }
+
 // ---------- http ----------
 const APP_ID = 'com.roikodev.trivia';
 const AASA = JSON.stringify({ applinks: { apps: [], details: [{ appID: '22UJU5D3F4.' + APP_ID, paths: ['/????'], appIDs: ['22UJU5D3F4.' + APP_ID], components: [{ '/': '/????', comment: 'room link' }] }] } });
@@ -553,10 +564,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/daily' && req.method === 'GET') {
-      const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+      const day = dayNow();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' });
-      // promo: האם האפליקציה מציגה את הכרטיס "עוד משחק מאיתנו". מכבים בלי build: יוצרים את הקובץ data/promo-off
-      return res.end(JSON.stringify(Object.assign(daily(day), { promo: !fs.existsSync(path.join(DATA_DIR, 'promo-off')) })));
+      const ds = dstatFor(day);
+      return res.end(JSON.stringify(Object.assign(daily(day), { n: ds.n, ok: ds.ok })));
+    }
+
+    // תשובה לשאלת היום: נספרת רק הבחירה (נכון או לא), בלי שם, בלי טוקן ובלי כתובת. מחזיר כמה ענו וכמה צדקו היום
+    if (p === '/api/daily/answer' && req.method === 'POST') {
+      const b = await readBody(req);
+      const day = dayNow(), ds = dstatFor(day), pick = Number(b.pick);
+      if (b.date === day && Number.isInteger(pick) && pick >= 0 && pick <= 3 && !/^qa-/.test(String(b.token || ''))) {
+        const c = (dailyLimiter.get(ip) || 0) + 1;
+        dailyLimiter.set(ip, c);
+        if (direct || c <= 30) { ds.n++; if (pick === daily(day).correct) ds.ok++; saveDaily(); }
+      }
+      return json(res, 200, { date: day, n: ds.n, ok: ds.ok });
     }
 
     if (p === '/api/qreport' && req.method === 'POST') {
@@ -703,6 +726,7 @@ function shutdown() {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(DATA_FILE, JSON.stringify(snapshot()));
     if (statsDirty) fs.writeFileSync(STATS_FILE, JSON.stringify(stats));
+    if (dailyTimer) writeDaily();
   } catch { /* ignore */ }
   process.exit(0);
 }

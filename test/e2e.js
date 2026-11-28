@@ -150,6 +150,21 @@ async function answerWhenOpen(page, how) {
     await shot(host, '07-players');
     await host.locator('[data-act="report"]').first().click();
     await host.waitForFunction(() => /הדיווח התקבל/.test(document.querySelector('#toast').textContent));
+    // חסימת שחקן: כל שחקן יכול להסתיר אצלו שחקן אחר, וזה נשמר גם אחרי רענון ולא משפיע על אחרים
+    await p2.click('[data-act="players"]');
+    await p2.waitForSelector('.plist.rows');
+    assert.strictEqual(await p2.locator('[data-act="block"]').count(), 2);
+    assert.strictEqual(await axe(p2, 'שחקנים, אורח (כהה)'), 0, 'שחקנים אורח: ' + axeIssues.join('\n'));
+    await p2.locator('[data-act="block"]').first().click();
+    await p2.waitForFunction(() => /שחקן חסום/.test(document.querySelector('.plist').textContent) && !/רועי/.test(document.querySelector('.plist').textContent));
+    assert.ok(/רועי/.test(await txt(p3, '.plist')), 'אצל שחקן אחר השם לא מוסתר');
+    await p2.reload();
+    await p2.waitForSelector('.waitcard');
+    assert.ok(/שחקן חסום/.test(await txt(p2, '.plist')), 'החסימה נשמרת אחרי רענון');
+    await shot(p2, '07a-blocked-dark');
+    await p2.click('[data-act="players"]');
+    await p2.locator('[data-act="block"][aria-pressed="true"]').click();
+    await p2.waitForFunction(() => /רועי/.test(document.querySelector('.plist').textContent));
     // נעילת החדר: המארח נועל, כולם רואים, מי שחדש לא נכנס, ומי שכבר בפנים נשאר
     if (!(await host.locator('[data-fid="lock"]').isVisible())) await host.click('[data-act="players"]');
     await host.click('[data-fid="lock"]');
@@ -188,7 +203,7 @@ async function answerWhenOpen(page, how) {
     await host.waitForSelector('[data-fid="set-count-5"].on');
     assert.strictEqual(await host.evaluate(() => document.activeElement.dataset.fid), 'set-count-5', 'המיקוד נשמר אחרי עדכון');
     await p2.waitForFunction(() => /5 שאלות/.test(document.querySelector('.waitcard').textContent));
-    ok('חדר: פתיחה, כניסה מקישור ומקוד, שלושה שחקנים בלייב, QR, דמויות, דיווח, נעילת חדר, הגדרות מתעדכנות אצל כולם');
+    ok('חדר: פתיחה, כניסה מקישור ומקוד, שלושה שחקנים בלייב, QR, דמויות, דיווח, חסימה, נעילת חדר, הגדרות מתעדכנות אצל כולם');
 
     // ---------- משחק ----------
     await host.click('[data-act="start"]');
@@ -309,6 +324,15 @@ async function answerWhenOpen(page, how) {
     assert.strictEqual(await solo.evaluate(() => localStorage.getItem('trv_mute')), '1');
     await solo.click('[data-act="mute"]');
     assert.strictEqual(await solo.evaluate(() => localStorage.getItem('trv_mute')), '0');
+    // משחק שנקטע: רענון באמצע משחק יחיד מחזיר לעמוד הראשי עם כפתור המשך, והמשחק ממשיך מאותה שאלה
+    const cutQ = await txt(solo, '.qtext');
+    await solo.reload();
+    await solo.waitForSelector('[data-fid="resume"]');
+    assert.ok(/שאלה 1 מתוך 5/.test(await txt(solo, '[data-fid="resume"]')));
+    assert.strictEqual(await axe(solo, 'בית עם משחק שנקטע'), 0, 'בית עם המשך: ' + axeIssues.join('\n'));
+    await solo.click('[data-fid="resume"]');
+    await solo.waitForSelector('.qtext');
+    assert.strictEqual(await txt(solo, '.qtext'), cutQ, 'אותה שאלה אחרי המשך');
     for (let qi = 0; qi < 5; qi++) {
       await solo.waitForFunction((k) => document.querySelector('.top .mid').textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('.qtext'), qi + 1);
       assert.strictEqual(await solo.locator('#timer').isHidden(), true, 'בלי שעון אין שעון');
@@ -396,6 +420,12 @@ async function answerWhenOpen(page, how) {
     await pic.waitForSelector('.daily .dopt.right');
     assert.strictEqual(await pic.locator('.daily button.dopt').count(), 0, 'אחרי תשובה אי אפשר לענות שוב');
     assert.ok((await pic.locator('.daily .dx').innerText()).length > 8, 'הסבר לשאלת היום');
+    const dj = await pic.evaluate(() => fetch('/api/daily', { cache: 'no-store' }).then((r) => r.json()));
+    assert.ok(dj.n === 1 && dj.ok <= 1, 'התשובה נספרה בשרת בלי פרטים: ' + JSON.stringify({ n: dj.n, ok: dj.ok }));
+    const rec = await pic.evaluate(() => JSON.parse(localStorage.getItem('trv_daily')));
+    assert.ok(rec.best === rec.streak && rec.total === (rec.ok ? 1 : 0), 'שיאים אישיים: ' + JSON.stringify(rec));
+    assert.strictEqual(await pic.locator('[data-fid="drec"]').count(), rec.ok ? 1 : 0);
+    assert.strictEqual(await pic.locator('[data-fid="dstat"]').count(), 0, 'אחוז העונים מוצג רק מחמישה עונים');
     await pic.reload();
     await pic.waitForSelector('.daily .dopt.right'); // התשובה של היום נשמרת
     // מסמנים את כל השאלות בלי ציור כ"כבר נשאלו", כך שמשחק יחיד יגיש רק דגלים

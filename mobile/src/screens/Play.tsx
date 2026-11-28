@@ -1,7 +1,8 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 // מסכי המשחק עצמו: לובי, העברת טלפון, שאלה, תשובה וסיום. אותם מסכים לחדר חי ולמשחק יחיד,
 // כי שניהם מפיקים את אותה צורת מצב.
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, BackHandler, Easing, Linking, ScrollView, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { AVATARS, BAD_WORDS, E, KEYS, MISS_WORDS, OK_WORDS, PACK_OPTS, RX, endQuip, num, packName, type Level, type QImg } from '../data';
 import { light, success, tap, warn } from '../haptics';
@@ -403,8 +404,29 @@ function Floater({ rx, onDone }: { rx: Reaction & { at: number }; onDone: () => 
   );
 }
 
+// חסימת שחקן: השם, הדמות והתגובות שלו מוסתרים בטלפון הזה בלבד, בחדר הזה. נשמר על הטלפון
+const BLK_KEY = 'trivia.blk.v1';
+const maskBlocked = (r: GameState, ids: string[]): GameState => (r.local || !ids.length ? r : { ...r, players: r.players.map((x) => (ids.includes(x.id) ? { ...x, name: 'שחקן חסום', avatar: '🚫' } : x)) });
+
 export default function Play(p: Props) {
-  const { r, act } = p;
+  const { act } = p;
+  const [blocked, setBlocked] = useState<string[]>([]);
+  const r = useMemo(() => maskBlocked(p.r, blocked), [p.r, blocked]);
+  const code = p.r.local ? '' : p.r.code;
+  useEffect(() => {
+    if (!code) return;
+    let alive = true;
+    AsyncStorage.getItem(BLK_KEY).then((raw) => { const j = raw ? JSON.parse(raw) : null; if (alive && j && j.code === code && Array.isArray(j.ids)) setBlocked(j.ids.filter((x: unknown) => typeof x === 'string').slice(0, 20)); }).catch(() => {});
+    return () => { alive = false; };
+  }, [code]);
+  const toggleBlock = (id: string) => {
+    const on = !blocked.includes(id);
+    const next = on ? blocked.concat([id]) : blocked.filter((x) => x !== id);
+    setBlocked(next);
+    AsyncStorage.setItem(BLK_KEY, JSON.stringify({ code, ids: next })).catch(() => {});
+    setSheet(null);
+    say(on ? 'השחקן נחסם: השם והתגובות שלו מוסתרים אצלך' : 'החסימה בוטלה');
+  };
   const [sheet, setSheet] = useState<null | 'players' | 'avatar' | 'leave' | 'qr'>(null);
   const { width: winW } = useWindowDimensions();
   const [toast, setToast] = useState('');
@@ -421,7 +443,7 @@ export default function Play(p: Props) {
 
   // הודעות שגיאה מהשרת
   useEffect(() => { if (p.notice) { say(p.notice); p.clearNotice(); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [p.notice]);
-  useEffect(() => { if (p.reaction) setFloats((f) => f.concat([p.reaction!]).slice(-8)); }, [p.reaction]);
+  useEffect(() => { if (p.reaction && !(p.reaction.from && blocked.includes(p.reaction.from))) setFloats((f) => f.concat([p.reaction!]).slice(-8)); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [p.reaction]);
   useEffect(() => { if (r.phase === 'end') setSheet(null); }, [r.phase]);
 
   const askLeave = () => {
@@ -474,15 +496,16 @@ export default function Play(p: Props) {
                 <>
                   {host ? <Press testID="kick" onPress={() => done('kick', x.id, 'השחקן הוסר, והחדר ננעל למצטרפים חדשים')} label={`הסרה של ${x.name} מהחדר`} style={s.tiny}><Txt style={s.tinyTxt}>הסרה</Txt></Press> : null}
                   <Press testID="report" onPress={() => done('report', x.id, 'הדיווח התקבל, תודה')} label={`דיווח על ${x.name}`} style={s.tiny}><Txt style={s.tinyTxt}>דיווח</Txt></Press>
+                  {r.local ? null : <Press testID="block" selected={blocked.includes(x.id)} onPress={() => toggleBlock(x.id)} label={blocked.includes(x.id) ? 'ביטול החסימה' : `חסימה של ${x.name}`} style={s.tiny}><Txt style={s.tinyTxt}>{blocked.includes(x.id) ? 'ביטול חסימה' : 'חסימה'}</Txt></Press>}
                 </>
               )}
             </View>
           ))}
         </ScrollView>
-        <Txt style={s.sheetP}>דיווח נשלח אלינו עם קוד החדר ושני הכינויים. מארח החדר יכול להסיר שחקן, ואז החדר ננעל למצטרפים חדשים.</Txt>
+        <Txt style={s.sheetP}>דיווח נשלח אלינו עם קוד החדר ושני הכינויים. חסימה מסתירה אצלך את השם, הדמות והתגובות של שחקן. מארח החדר יכול להסיר שחקן, ואז החדר ננעל למצטרפים חדשים. אפשר גם לנעול ולפתוח את החדר ביד.</Txt>
         {host && !r.local ? (
           <>
-            <Button testID="lock" kind="ghost" title={r.settings.locked ? '🔓 פתיחת החדר למצטרפים חדשים' : '🔒 נעילת החדר: בלי מצטרפים חדשים'} onPress={() => { const on = !r.settings.locked; setSheet(null); const q = act('lock', { on }); if (q && typeof q.then === 'function') q.then((err) => { if (!err) say(on ? 'החדר ננעל: אף אחד חדש לא מצטרף' : 'החדר נפתח למצטרפים חדשים'); }); }} />
+            <Button testID="lock" kind="ghost" title={r.settings.locked ? '🔓 פתיחת הנעילה' : '🔒 נעילת החדר'} label={r.settings.locked ? 'פתיחת החדר למצטרפים חדשים' : 'נעילת החדר: בלי מצטרפים חדשים'} onPress={() => { const on = !r.settings.locked; setSheet(null); const q = act('lock', { on }); if (q && typeof q.then === 'function') q.then((err) => { if (!err) say(on ? 'החדר ננעל: אף אחד חדש לא מצטרף' : 'החדר נפתח למצטרפים חדשים'); }); }} />
             <View style={s.gap} />
           </>
         ) : null}
@@ -619,7 +642,7 @@ const s = StyleSheet.create({
   sheetH: { fontSize: 21, fontWeight: '900', marginBottom: 8 },
   sheetP: { fontSize: 14.5, color: C.mute, lineHeight: 21, marginBottom: 14, marginTop: 4 },
   sheetScroll: { maxHeight: 380 },
-  tiny: { minHeight: 40, paddingHorizontal: 14, borderRadius: R.pill, backgroundColor: C.card2, alignItems: 'center', justifyContent: 'center' },
+  tiny: { minHeight: 40, paddingHorizontal: 11, borderRadius: R.pill, backgroundColor: C.card2, alignItems: 'center', justifyContent: 'center' },
   tinyTxt: { fontSize: 14, fontWeight: '700' },
   avgrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingBottom: 8 },
   avb: { width: 54, height: 54, borderRadius: 27, backgroundColor: C.card2, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: 'transparent' },

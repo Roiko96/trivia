@@ -92,7 +92,7 @@ function listen(code, token) {
   if (code) { const gone = await post('/api/join', { code, name: 'בדיקה9', token: `qa-trivia-9-${stamp}` }).catch(() => ({ status: 0 })); check(gone.status === 404, 'חדר הבדיקה נמחק'); }
   const d = await fetch(B + '/api/daily', { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => ({}));
   check(d.opts && d.opts.length === 4 && BY_TEXT.has(d.text) && BY_TEXT.get(d.text).d === 2, 'שאלת היום מוגשת, ברמה בינונית');
-  check(typeof d.promo === 'boolean', `מתג הכרטיס "עוד משחק מאיתנו" לאפליקציה מוגש (${d.promo ? 'דולק' : 'כבוי'})`);
+  check(Number.isInteger(d.n) && Number.isInteger(d.ok) && d.ok <= d.n, `שאלת היום סופרת כמה ענו נכון (היום: ${d.ok} מתוך ${d.n})`);
   console.log(`QA trivia: ${fail ? 'FAIL' : 'PASS'} ${pass}/${pass + fail}`);
   process.exit(fail ? 1 : 0);
 })();

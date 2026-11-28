@@ -14,7 +14,6 @@ import { Button, Card, Press, Screen, Txt } from '../ui/base';
 import { Daily } from '../ui/Daily';
 
 const open = (url: string) => { Linking.openURL(url).catch(() => {}); };
-const TOD = 'https://tod.roikodev.com/'; // הכתובת קבועה באפליקציה. השרת רק מדליק או מכבה את הכרטיס
 
 // מסך הבית: שם, פתיחת חדר חי או הצטרפות בקוד, ומשחק יחיד על הטלפון הזה.
 export default function Home({ navigation }: NativeStackScreenProps<Routes, 'Home'>) {
@@ -23,7 +22,6 @@ export default function Home({ navigation }: NativeStackScreenProps<Routes, 'Hom
   const [code, setCode] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [promo, setPromo] = useState(false);
 
   // הודעה שהגיעה מהחדר (נסגר, הוסרת, עמוס) מוצגת כאן
   useEffect(() => { if (room.notice && !room.session) { setNote(room.notice); room.clearNotice(); } }, [room, room.notice, room.session]);
@@ -69,6 +67,12 @@ export default function Home({ navigation }: NativeStackScreenProps<Routes, 'Hom
           </View>
 
           {room.session ? <Button testID="room-resume" kind="ok" title={`חזרה לחדר ${room.session.code}`} onPress={() => navigation.navigate('Room')} /> : null}
+          {!room.session && solo.cut ? (
+            <View style={s.cut}>
+              <Button testID="solo-resume" kind="ok" title="▶ המשך המשחק שנקטע" label={`המשך המשחק היחיד שנקטע, שאלה ${solo.cut.n + 1} מתוך ${solo.cut.total}`} onPress={() => { if (solo.resume()) navigation.navigate('SoloGame'); }} />
+              <Txt testID="solo-resume-info" style={s.cutTxt}>משחק יחיד · שאלה {solo.cut.n + 1} מתוך {solo.cut.total}</Txt>
+            </View>
+          ) : null}
 
           <Card label="כניסה למשחק">
             <Txt style={s.cap}>איך קוראים לך?</Txt>
@@ -90,18 +94,7 @@ export default function Home({ navigation }: NativeStackScreenProps<Routes, 'Hom
             <View style={s.fill}><Button testID="share-app" small kind="ghost" title="📲 שיתוף" onPress={() => { Share.share({ message: `${NAME}: פותחים חדר, שולחים קוד, וכולם עונים ביחד בלייב מהטלפון\n${SITE}` }).catch(() => {}); }} /></View>
           </View>
 
-          <Daily onPromo={setPromo} />
-
-          {promo ? (
-            <Press testID="promo-tod" role="link" onPress={() => open(TOD)} label="עוד משחק מאיתנו: אמת או חובה - אונליין. משחק חברתי לערב עם חברים. נפתח בדפדפן" style={s.promo}>
-              <Txt style={s.promoIc}>🎭</Txt>
-              <View style={s.fill}>
-                <Txt style={s.promoK}>עוד משחק מאיתנו</Txt>
-                <Txt style={s.promoT}>אמת או חובה - אונליין</Txt>
-                <Txt style={s.promoS}>משחק חברתי לערב עם חברים. נפתח בדפדפן</Txt>
-              </View>
-            </Press>
-          ) : null}
+          <Daily />
 
           <Txt style={s.consent}>בכניסה למשחק מסכימים לתנאי השימוש ולמדיניות הפרטיות.</Txt>
           <View style={s.legal}>
@@ -121,6 +114,8 @@ export default function Home({ navigation }: NativeStackScreenProps<Routes, 'Hom
 const s = StyleSheet.create({
   fill: { flex: 1 },
   gap: { height: 10 },
+  cut: { marginBottom: 12 },
+  cutTxt: { fontSize: 13.5, color: C.mute, textAlign: 'center', marginTop: 6 },
   body: { padding: PAD, paddingBottom: 30, width: '100%', maxWidth: 560, alignSelf: 'center' },
   hero: { alignItems: 'center', marginTop: 18, marginBottom: 18 },
   logo: { width: 104, height: 104, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
@@ -141,11 +136,6 @@ const s = StyleSheet.create({
   note: { fontSize: 14, color: C.mute, textAlign: 'center', marginTop: 12, minHeight: 20 },
   bad: { color: '#FFB340' },
   row: { flexDirection: 'row', gap: 10, marginTop: 10 },
-  promo: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderRadius: R.md, borderWidth: 1, borderColor: C.line, padding: 14, marginTop: 12 },
-  promoIc: { fontSize: 30 },
-  promoK: { fontSize: 12.5, color: C.mute, fontWeight: '700' },
-  promoT: { fontSize: 17, fontWeight: '800', marginTop: 2 },
-  promoS: { fontSize: 13.5, color: C.mute, marginTop: 2, lineHeight: 19 },
   consent: { fontSize: 12.5, color: C.faint, textAlign: 'center', marginTop: 18 },
   legal: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   legalTxt: { fontSize: 12.5, color: C.mute, textDecorationLine: 'underline', paddingVertical: 8 },

@@ -325,3 +325,5 @@ button.dopt:active { transform: scale(.97); }
 /* ---------- חדר נעול ---------- */
 .locknote { margin: 12px 0 0; font-size: 15px; text-align: center; color: var(--label2); }
 .locknote .link { display: inline; font-size: 15px; }
+.dstat { margin: 8px 0 0; font-size: 14.5px; color: var(--label2); text-align: center; }
+.dstat b { color: var(--label); }

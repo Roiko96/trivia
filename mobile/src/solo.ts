@@ -11,7 +11,10 @@ export type SoloDeps = {
   saveSeen: (ids: string[]) => void;
   best: (key: string) => number;
   saveBest: (key: string, score: number) => void;
+  saveGame?: (snap: SoloSnap | null) => void; // משחק שנקטע: נשמר אחרי כל שלב, ונמחק בסיום או ביציאה יזומה
 };
+// משחק שמור: כמו המשחק עצמו, אבל רשימת השאלות היא מזהים בלבד
+export type SoloSnap = { at: number; g: Record<string, unknown> };
 type SoloPlayer = Player & Stats;
 type Game = {
   players: SoloPlayer[]; cfg: SoloCfg; list: BankQ[]; n: number; total: number; per: number;
@@ -43,6 +46,31 @@ export class Solo {
   get active() { return !!this.g; }
 
   stop() { if (this.timer) clearTimeout(this.timer); this.timer = null; this.g = null; }
+
+  // יציאה יזומה מהמשחק: עוצרים, ואין מה להמשיך אחר כך
+  quit() { this.stop(); if (this.d.saveGame) this.d.saveGame(null); }
+
+  // בודק משחק שמור ומחזיר אותו מוכן להמשך, או null אם הוא ישן מדי, פגום, או שהשאלות שלו כבר לא במאגר
+  static restore(snap: unknown): Game | null {
+    const s = snap as SoloSnap | null;
+    if (!s || typeof s !== 'object' || !s.g || !(Date.now() - Number(s.at) < 7 * 864e5)) return null;
+    const g = s.g as unknown as Game & { list: unknown };
+    const ids = Array.isArray(g.list) ? (g.list as unknown[]) : [];
+    const list = ids.map((id) => BANK.find((q) => q.id === id));
+    if (!list.length || list.some((q) => !q) || !Array.isArray(g.players) || !g.players.length || list.length !== g.total) return null;
+    if (!(g.n >= 0 && g.n < g.total) || !['pass', 'ask', 'reveal'].includes(g.phase) || !g.q || !Array.isArray(g.q.opts) || g.q.opts.length !== 4 || !g.cfg) return null;
+    if (g.phase === 'reveal' && !g.last) return null;
+    return { ...g, cfg: cleanCfg(g.cfg), list: list as BankQ[], jokes: Array.isArray(g.jokes) ? g.jokes : [], facts: Array.isArray(g.facts) ? g.facts : [], breaks: Number(g.breaks) || 0 };
+  }
+
+  resume(snap: unknown): boolean {
+    const g = Solo.restore(snap);
+    if (!g) return false;
+    this.stop();
+    this.g = g;
+    if (g.phase === 'ask' && g.q) { g.q.mine = null; this.open(); } else this.push(); // שאלה שנקטעה באמצע נפתחת מחדש, עם שעון מלא
+    return true;
+  }
 
   start(cfg: SoloCfg) {
     this.stop();
@@ -145,5 +173,6 @@ export class Solo {
       q: showQ && g.q ? { text: g.q.text, opts: g.q.opts, img: g.q.img, startsAt: g.q.startsAt, endsAt: g.q.endsAt, answered: [], mine: g.q.mine } : null,
       reveal: g.phase === 'reveal' ? g.last : null, final: g.phase === 'end' ? g.final : null, ts: Date.now(),
     });
+    if (this.d.saveGame) this.d.saveGame(g.phase === 'end' ? null : { at: Date.now(), g: { ...g, list: g.list.map((q) => q.id) } });
   }
 }

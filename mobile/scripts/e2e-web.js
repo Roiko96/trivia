@@ -95,13 +95,18 @@ function startProxy() {
     await id(a, 'daily0').waitFor();
     assert.ok(BY_TEXT.has(keyOf(await txt(a, 'daily-q'))), 'שאלת היום מהמאגר');
     await id(a, 'daily0').scrollIntoViewIfNeeded();
-    await id(a, 'promo-tod').waitFor();
-    assert.ok((await txt(a, 'promo-tod')).includes('אמת או חובה'), 'כרטיס המשחק השני');
+    assert.strictEqual(await a.getByTestId('promo-tod').count(), 0, 'אין באפליקציה קישור למשחק אחר');
     await shot(a, 'app-12-daily');
     await id(a, 'daily0').click();
     await id(a, 'daily-right').waitFor();
     assert.strictEqual(await a.getByTestId('daily0').count(), 0);
     assert.ok((await txt(a, 'daily-x')).length > 8);
+    // התשובה נספרת בשרת בלי פרטים, והשיא האישי נשמר על הטלפון
+    await a.waitForFunction(() => fetch('/api/daily', { cache: 'no-store' }).then((r) => r.json()).then((d) => d.n === 1));
+    const rec = await a.evaluate(() => JSON.parse(localStorage.getItem('trivia.daily.v1')));
+    assert.ok(rec.best === rec.streak && rec.total === (rec.ok ? 1 : 0), 'שיאים אישיים: ' + JSON.stringify(rec));
+    assert.strictEqual(await a.getByTestId('daily-rec').count(), rec.ok ? 1 : 0);
+    assert.strictEqual(await a.getByTestId('daily-stat').count(), 0, 'אחוז העונים מוצג רק מחמישה עונים');
     await a.reload();
     await id(a, 'daily-right').waitFor();
     await id(a, 'name').fill('רועי');
@@ -164,12 +169,26 @@ function startProxy() {
     assert.strictEqual(await b.getByTestId('kick').count(), 0, 'שחקן רגיל לא רואה "הסרה"');
     await id(b, 'report').click();
     await b.waitForFunction(() => { const t = document.querySelector('[data-testid="toast"]'); return t && /הדיווח התקבל/.test(t.textContent); });
+    // חסימה: כל שחקן מסתיר אצלו שחקן אחר, וזה לא משפיע על אף אחד אחר
+    await id(b, 'players').click();
+    await id(b, 'block').waitFor();
+    assert.strictEqual(await b.getByTestId('block').count(), 2);
+    await id(b, 'block').click();
+    await b.waitForFunction(() => Array.from(document.querySelectorAll('[data-testid="lobby-player"]')).some((x) => /שחקן חסום/.test(x.textContent)));
+    assert.ok(!(await a.textContent('body')).includes('שחקן חסום'), 'אצל המארח אף אחד לא מוסתר');
+    await shot(b, 'app-16-blocked');
+    await b.reload(); // האפליקציה נסגרה ונפתחה: חוזרים לחדר, והחסימה נשמרה
+    await id(b, 'room-resume').click();
+    await b.waitForFunction(() => Array.from(document.querySelectorAll('[data-testid="lobby-player"]')).some((x) => /שחקן חסום/.test(x.textContent)), null, { timeout: 15000 });
+    await id(b, 'players').click();
+    await b.getByText('ביטול חסימה').first().click();
+    await b.waitForFunction(() => !document.body.textContent.includes('שחקן חסום'));
     await id(a, 'players').click();
     await id(a, 'kick').waitFor();
     assert.strictEqual(await a.getByTestId('kick').count(), 2);
     await a.keyboard.press('Escape').catch(() => {});
     await a.getByText('סגירה').first().click();
-    ok('חדר: נפתח מהאפליקציה, מצטרפים מהאתר ומאפליקציה שנייה, הגדרות ודמות מתעדכנות אצל כולם, דיווח והסרה');
+    ok('חדר: נפתח מהאפליקציה, מצטרפים מהאתר ומאפליקציה שנייה, הגדרות ודמות מתעדכנות אצל כולם, דיווח, חסימה והסרה');
 
     // ---------- משחק חי של 5 שאלות ----------
     await sleep(400);
@@ -261,6 +280,16 @@ function startProxy() {
     await id(a, 'solo-start').click();
     for (let i = 0; i < 5; i++) {
       await a.waitForFunction((k) => document.body.textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('[data-testid="qtext"]'), i + 1);
+      if (i === 1) { // האפליקציה נסגרת באמצע השאלה השנייה: במסך הבית מחכה כפתור המשך, והמשחק חוזר לאותה שאלה עם אותו ניקוד
+        const cutQ = await txt(a, 'qtext');
+        await a.reload();
+        await id(a, 'solo-resume').waitFor();
+        assert.ok(/שאלה 2 מתוך 5/.test(await txt(a, 'solo-resume-info')));
+        await shot(a, 'app-17-resume');
+        await id(a, 'solo-resume').click();
+        await id(a, 'qtext').waitFor();
+        assert.strictEqual(await txt(a, 'qtext'), cutQ, 'אותה שאלה אחרי המשך');
+      }
       assert.strictEqual(await a.getByTestId('tnum').count(), 0, 'בלי שעון');
       const r = await rightIndex(a);
       await id(a, 'opt' + (i === 4 ? (r + 1) % 4 : r)).click();

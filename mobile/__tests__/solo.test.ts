@@ -217,3 +217,53 @@ test('קישור לחדר: מזהים קוד מקישור של האתר ומקי
   for (const bad of ['', null, 'https://trivia.roikodev.com/', 'https://trivia.roikodev.com/privacy.html', 'https://trivia.roikodev.com/ABCDE', 'https://trivia.roikodev.com/AB1D', 'https://evil.example/ABCD', 'https://trivia.roikodev.com.evil.example/ABCD', 'trivia://'])
     expect(codeFromUrl(bad)).toBe('');
 });
+
+test('משחק שנקטע: נשמר אחרי כל שלב, ממשיך מאותה שאלה עם אותו ניקוד, ונמחק בסיום או ביציאה', () => {
+  const mk = () => {
+    const states: GameState[] = [];
+    const box: { snap: unknown } = { snap: undefined };
+    const solo = new Solo({ rnd: seeded(3), emit: (s) => states.push(s), seen: () => [], saveSeen: () => {}, best: () => 0, saveBest: () => {}, saveGame: (s) => { box.snap = s; } });
+    return { solo, states, box, last: () => states[states.length - 1] };
+  };
+  const a = mk();
+  a.solo.start({ names: ['דן'], count: 5, secs: 10, level: 'mix', pack: 'all' });
+  jest.advanceTimersByTime(1600);
+  a.solo.act('answer', { choice: rightOf(a.last()) });
+  const score = a.last().players[0].score;
+  expect(score).toBeGreaterThan(0);
+  a.solo.act('next');
+  const cutText = a.last().q!.text, cutOpts = a.last().q!.opts;
+  const saved = JSON.parse(JSON.stringify(a.box.snap)); // מה שנשמר על הטלפון, כמו אחרי סגירת האפליקציה
+  expect(saved.g.list.every((x: unknown) => typeof x === 'string')).toBe(true);
+
+  const b = mk();
+  expect(b.solo.resume(saved)).toBe(true);
+  expect(b.last().phase).toBe('ask');
+  expect(b.last().n).toBe(1);
+  expect(b.last().q!.text).toBe(cutText);
+  expect(b.last().q!.opts).toEqual(cutOpts);
+  expect(b.last().q!.mine).toBeNull();
+  expect(b.last().players[0].score).toBe(score);
+  expect(b.last().q!.endsAt - b.last().q!.startsAt).toBe(10000); // השעון מתחיל מחדש
+  jest.advanceTimersByTime(1600);
+  b.solo.act('answer', { choice: rightOf(b.last()) });
+  expect(b.last().phase).toBe('reveal');
+  // גם משלב התשובה אפשר להמשיך
+  const c = mk();
+  expect(c.solo.resume(JSON.parse(JSON.stringify(b.box.snap)))).toBe(true);
+  expect(c.last().phase).toBe('reveal');
+  expect(c.last().reveal!.correct).toBe(b.last().reveal!.correct);
+  for (let i = 0; i < 8 && c.last().phase !== 'end'; i++) { c.solo.act('next'); if (c.last().phase === 'ask') { jest.advanceTimersByTime(1600); c.solo.act('answer', { choice: 0 }); } }
+  expect(c.last().phase).toBe('end');
+  expect(c.box.snap).toBeNull();
+  // יציאה יזומה מוחקת, ומשחק ישן, פגום או עם שאלה שכבר לא במאגר לא נטען
+  const d = mk();
+  d.solo.start({ names: ['א', 'ב'], count: 5, secs: 0, level: 'easy', pack: 'all' });
+  expect(d.box.snap).not.toBeNull();
+  d.solo.quit();
+  expect(d.box.snap).toBeNull();
+  expect(mk().solo.resume(null)).toBe(false);
+  expect(mk().solo.resume({ ...saved, at: Date.now() - 8 * 864e5 })).toBe(false);
+  expect(mk().solo.resume({ at: Date.now(), g: { ...saved.g, list: ['nope'] } })).toBe(false);
+  expect(mk().solo.resume({ at: Date.now(), g: { ...saved.g, phase: 'end' } })).toBe(false);
+});

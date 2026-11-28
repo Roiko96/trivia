@@ -15,11 +15,13 @@
   // חבילות שאלות לפי אירוע. "all" היא התערובת הרגילה. חבילה מוגדרת לפי נושאים, ואפשר להוסיף לה שאלות בודדות.
   const PACKS = {
     all: null,
-    hag: { tags: ['hag'], ids: ['il21', 'il34', 'il35', 'il54', 'il58', 'il59', 'il70', 'il72', 'il73', 'il74', 'fd15', 'fd23', 'hnk01', 'hnk02', 'hnk03', 'hnk05', 'hnk09', 'hnk12', 'hnk16', 'hnk19'] },
+    hag: { tags: ['hag', 'pur', 'pes'], ids: ['il21', 'il34', 'il35', 'il54', 'il58', 'il59', 'il70', 'il72', 'il73', 'il74', 'fd15', 'fd23', 'hnk01', 'hnk02', 'hnk03', 'hnk05', 'hnk09', 'hnk12', 'hnk16', 'hnk19'] },
     party: { tags: ['fun', 'log', 'fd', 'mu', 'tv'], ids: [] },
     il: { tags: ['il', 'heb', 'hag'], ids: [] },
     life: { tags: ['life'], ids: [] },
     hanuka: { tags: ['hnk'], ids: ['il21', 'fd15', 'hag02', 'hag06', 'hag07', 'hag17', 'hag18', 'hag25', 'hag30'] },
+    purim: { tags: ['pur'], ids: ['il35', 'il70', 'il90', 'hag03', 'hag12', 'hag19', 'hag20', 'hag21', 'hag22', 'hag24', 'hag32'] },
+    pesach: { tags: ['pes'], ids: ['il33', 'il34', 'il54', 'il57', 'il69', 'hag01', 'hag08', 'hag09', 'hag10', 'hag11', 'hag28', 'hag29', 'hag34'] },
   };
   const PACK_KEYS = Object.keys(PACKS);
   function inPack(q, pack) { const p = PACKS[pack]; return !p || p.tags.indexOf(q.t) >= 0 || p.ids.indexOf(q.id) >= 0; }
