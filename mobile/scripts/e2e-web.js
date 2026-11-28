@@ -1,0 +1,278 @@
+// בדיקת קצה לקצה של האפליקציה בדפדפן אמיתי (גרסת web של אותו קוד), מול שרת המשחק האמיתי,
+// כולל משחק משותף של אפליקציה ואתר באותו חדר. כלי פיתוח בלבד, לא נכנס לבנייה.
+// הרצה מתוך mobile/:  npx expo export --platform web --output-dir /tmp/trivia-web
+//                      PLAYWRIGHT=<path> node scripts/e2e-web.js /tmp/trivia-web [תיקיית צילומים]
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const assert = require('assert');
+const { spawn } = require('child_process');
+const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
+const { BANK } = require('../../public/questions.js');
+
+const DIST = process.argv[2] || '/tmp/trivia-web';
+const SHOTS = process.argv[3] || '';
+const API = 8931, WEB = 8932;
+const APP = `http://127.0.0.1:${WEB}`, SITE = `http://127.0.0.1:${API}`;
+const BY_TEXT = new Map(BANK.map((q) => [q.q, q]));
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf' };
+let n = 0;
+const ok = (m) => { n++; console.log('  V ' + m); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function startServer() {
+  const data = fs.mkdtempSync('/tmp/trivia-app-e2e-');
+  const p = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..', '..'), env: { ...process.env, PORT: String(API), HOST: '127.0.0.1', DATA_DIR: data, LEAD_MS: '900', REVEAL_MS: '2600', JOKE_MS: '400' }, stdio: 'ignore' });
+  return p;
+}
+// מגיש את האפליקציה ומעביר את /api לשרת המשחק, כולל הזרם החי
+function startProxy() {
+  return http.createServer((req, res) => {
+    if (req.url.startsWith('/api/')) {
+      const up = http.request({ host: '127.0.0.1', port: API, path: req.url, method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+      up.on('error', () => { res.writeHead(502); res.end(); });
+      res.on('close', () => up.destroy());
+      return req.pipe(up);
+    }
+    let f = path.join(DIST, decodeURIComponent(req.url.split('?')[0]));
+    if (!f.startsWith(DIST) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(DIST, 'index.html');
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' });
+    fs.createReadStream(f).pipe(res);
+  }).listen(WEB, '127.0.0.1');
+}
+
+(async () => {
+  const srv = startServer();
+  const proxy = startProxy();
+  for (let i = 0; i < 50; i++) { try { const r = await fetch(SITE + '/api/health'); if (r.ok) break; } catch { /* עוד לא עלה */ } await sleep(100); }
+  const browser = await chromium.launch();
+  const errors = [];
+  const phone = async (label) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'he-IL' });
+    const pg = await ctx.newPage();
+    pg.on('console', (m) => { if (m.type() === 'error') errors.push(`${label}: ${m.text()}`); });
+    pg.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
+    return pg;
+  };
+  const shot = async (pg, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await pg.screenshot({ path: path.join(SHOTS, name + '.png') }); } };
+  const id = (pg, t) => pg.getByTestId(t).first();
+  const txt = async (pg, t) => (await id(pg, t).textContent()) || '';
+  const rightIndex = async (pg) => { const q = BY_TEXT.get(await txt(pg, 'qtext')); assert.ok(q, 'השאלה מהמאגר'); for (let i = 0; i < 4; i++) if ((await txt(pg, 'opt' + i)).includes(q.a[0])) return i; throw new Error('אין תשובה נכונה על המסך'); };
+  const waitOpen = (pg) => pg.waitForFunction(() => { const e = document.querySelector('[data-testid="status"]'); return e && /בוחרים תשובה/.test(e.textContent); }, null, { timeout: 15000 });
+
+  try {
+    // ---------- בית ----------
+    const a = await phone('אפליקציה-מארח');
+    await a.goto(APP);
+    await id(a, 'create').waitFor();
+    assert.strictEqual(await a.evaluate(() => document.documentElement.dir), 'rtl');
+    assert.ok((await a.textContent('body')).includes('טריוויה - אונליין'));
+    await shot(a, 'app-1-home');
+    await id(a, 'create').click();
+    await a.waitForFunction(() => /קודם כותבים שם/.test(document.querySelector('[data-testid="note"]').textContent));
+    await id(a, 'guide').click();
+    await a.getByTestId('guide-step').first().waitFor();
+    assert.strictEqual(await a.getByTestId('guide-step').count(), 5);
+    await shot(a, 'app-2-guide');
+    await id(a, 'guide-close').click();
+    await id(a, 'name').fill('רועי');
+    await id(a, 'code').fill('zz9z');
+    assert.strictEqual(await id(a, 'code').inputValue(), 'ZZZ', 'קוד: רק אותיות, באותיות גדולות');
+    await id(a, 'join').click();
+    await a.waitForFunction(() => /ארבע אותיות/.test(document.querySelector('[data-testid="note"]').textContent));
+    await id(a, 'code').fill('QQQQ');
+    await id(a, 'join').click();
+    await a.waitForFunction(() => /לא נמצא/.test(document.querySelector('[data-testid="note"]').textContent));
+    ok('בית: מימין לשמאל, שם חובה, הוראות, קוד חדר נבדק, חדר שלא קיים מקבל הודעה ברורה');
+
+    // ---------- חדר: אפליקציה + אתר + אפליקציה ----------
+    await id(a, 'code').fill('');
+    await id(a, 'create').click();
+    await id(a, 'room-code').waitFor();
+    await id(a, 'start').waitFor();
+    const code = (await txt(a, 'room-code')).trim();
+    assert.ok(/^[A-Z]{4}$/.test(code), 'קוד של ארבע אותיות: ' + code);
+    const w = await phone('אתר');
+    await w.goto(`${SITE}/${code}`);
+    await w.fill('#name', 'נועה');
+    await w.click('[data-act="join-invite"]');
+    await w.waitForSelector('.codecard');
+    const b = await phone('אפליקציה-שחקן');
+    await b.goto(APP);
+    await id(b, 'name').fill('דן');
+    await id(b, 'code').fill(code.toLowerCase());
+    await id(b, 'join').click();
+    await b.waitForFunction(() => /מחכים ש/.test(document.body.textContent));
+    await a.waitForFunction(() => document.querySelectorAll('[data-testid="lobby-player"]').length === 3);
+    assert.ok((await a.textContent('body')).includes('3 מתוך 12'));
+    await id(a, 'set-count-5').click();
+    await id(a, 'set-secs-10').click();
+    await b.waitForFunction(() => /5 שאלות · 10 שניות/.test(document.body.textContent));
+    await w.waitForFunction(() => /5 שאלות · 10 שניות/.test(document.body.textContent));
+    await shot(a, 'app-3-lobby');
+    // החלפת דמות
+    const before = await a.getByTestId('lobby-player').first().textContent();
+    await id(a, 'avatar').click();
+    await id(a, 'av30').waitFor();
+    await shot(a, 'app-4-avatars');
+    const free = await a.evaluate(() => [...document.querySelectorAll('[data-testid^="av"]')].filter((e) => /^av\d+$/.test(e.dataset.testid) && e.getAttribute('aria-disabled') !== 'true' && e.getAttribute('aria-selected') !== 'true').map((e) => e.dataset.testid)[20]);
+    assert.ok(free, 'יש דמות פנויה');
+    await id(a, free).click();
+    await a.waitForFunction((t) => document.querySelector('[data-testid="lobby-player"]').textContent !== t, before);
+    // רשימת שחקנים: דיווח, ורק המארח מסיר
+    await id(b, 'players').click();
+    await id(b, 'report').waitFor();
+    assert.strictEqual(await b.getByTestId('kick').count(), 0, 'שחקן רגיל לא רואה "הסרה"');
+    await id(b, 'report').click();
+    await b.waitForFunction(() => { const t = document.querySelector('[data-testid="toast"]'); return t && /הדיווח התקבל/.test(t.textContent); });
+    await id(a, 'players').click();
+    await id(a, 'kick').waitFor();
+    assert.strictEqual(await a.getByTestId('kick').count(), 2);
+    await a.keyboard.press('Escape').catch(() => {});
+    await a.getByText('סגירה').click();
+    ok('חדר: נפתח מהאפליקציה, מצטרפים מהאתר ומאפליקציה שנייה, הגדרות ודמות מתעדכנות אצל כולם, דיווח והסרה');
+
+    // ---------- משחק חי של 5 שאלות ----------
+    await sleep(400);
+    await id(a, 'start').click();
+    for (let i = 0; i < 5; i++) {
+      await a.waitForFunction((k) => document.body.textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('[data-testid="qtext"]'), i + 1, { timeout: 15000 });
+      const qa = await txt(a, 'qtext');
+      await b.waitForFunction((t) => { const e = document.querySelector('[data-testid="qtext"]'); return e && e.textContent === t; }, qa, { timeout: 15000 });
+      await w.waitForFunction((t) => { const e = document.querySelector('.qtext'); return e && e.textContent === t; }, qa, { timeout: 15000 });
+      if (i === 0) { // בזמן הקריאה אי אפשר לענות
+        assert.ok(/קוראים את השאלה/.test(await txt(a, 'status')));
+        await id(a, 'opt0').click({ force: true }).catch(() => {});
+        assert.ok(!/ננעלה/.test(await txt(a, 'status')));
+      }
+      await waitOpen(a);
+      if (i === 0) await shot(a, 'app-5-question');
+      const r = await rightIndex(a);
+      await id(a, 'opt' + r).click();
+      await a.waitForFunction(() => /ננעלה/.test(document.querySelector('[data-testid="status"]')?.textContent || '') || document.querySelector('[data-testid="banner"]'));
+      // האתר עונה לא נכון, והאפליקציה השנייה עונה נכון רק בשאלות זוגיות ובשאר לא עונה
+      await w.waitForFunction(() => !document.querySelector('.opts.wait'));
+      const wrong = (r + 1) % 4;
+      const wi = await w.evaluate((t) => [...document.querySelectorAll('.opt .txt')].findIndex((e) => e.textContent === t), await id(a, 'opt' + wrong).textContent().then((s) => s.slice(1)).catch(() => ''));
+      await w.click(`[data-act="answer"][data-v="${wi >= 0 ? wi : 0}"]`).catch(() => {});
+      if (i % 2 === 0) { await waitOpen(b).catch(() => {}); const rb = await rightIndex(b).catch(() => -1); if (rb >= 0) await id(b, 'opt' + rb).click().catch(() => {}); }
+      await id(a, 'banner').waitFor({ timeout: 20000 });
+      assert.ok(/\+\d/.test(await txt(a, 'banner')), 'המארח ענה נכון וקיבל נקודות');
+      assert.strictEqual(await a.getByTestId('opt-right').count(), 1);
+      assert.ok((await a.getByTestId('board-row').count()) === 3, 'טבלה של שלושה');
+      if (i === 0) { await shot(a, 'app-6-reveal'); await id(a, 'rx-fire').click(); await w.waitForSelector('.floater'); await id(a, 'flag').click(); await a.waitForFunction(() => /נבדוק את השאלה/.test(document.body.textContent)); }
+      if (i === 2) { assert.ok(await a.getByTestId('joke').count() === 1, 'הפסקת בדיחה אחרי השאלה השלישית'); assert.ok(/בונוס 100/.test(await txt(a, 'banner')), 'בונוס רצף מהתשובה השלישית'); await shot(a, 'app-7-joke'); }
+      if (i === 1) { // רענון באמצע משחק מחזיר לאותו חדר
+        await b.reload();
+        await id(b, 'room-resume').waitFor();
+        await id(b, 'room-resume').click();
+        await b.waitForFunction(() => /שאלה \d מתוך 5/.test(document.body.textContent), null, { timeout: 15000 });
+      }
+      if (i === 3) await id(a, 'next').click(); // המארח יכול לדלג קדימה
+    }
+    await id(a, 'end-title').waitFor({ timeout: 20000 });
+    assert.ok((await txt(a, 'end-title')).includes('רועי במקום הראשון'));
+    assert.strictEqual(await a.getByTestId('final-row').count(), 3);
+    assert.ok((await a.getByTestId('title-row').count()) >= 1, 'תארים');
+    await w.waitForSelector('.winner');
+    assert.ok((await w.textContent('.winner')).includes('רועי'));
+    await id(b, 'end-title').waitFor();
+    assert.strictEqual(await b.getByTestId('again').count(), 0, 'רק המארח פותח משחק נוסף');
+    await shot(a, 'app-8-end');
+    ok('משחק חי של 5 שאלות, אפליקציה ואתר באותו חדר: נעילה בזמן קריאה, ניקוד, רצף, בדיחה, תגובות, דיווח על שאלה, רענון, טבלה ותארים');
+
+    // ---------- יציאה, הסרה וחדר שנסגר ----------
+    await id(a, 'lobby').click();
+    await id(a, 'start').waitFor();
+    await id(a, 'players').click();
+    await a.getByTestId('kick').last().waitFor();
+    await a.getByLabel('הסרה של דן מהחדר').click();
+    await b.waitForFunction(() => /הוסרת מהחדר|המקום שלך/.test(document.querySelector('[data-testid="note"]')?.textContent || ''), null, { timeout: 10000 });
+    await id(a, 'leave').click();
+    await id(a, 'leave-yes').waitFor();
+    await id(a, 'leave-no').click();
+    await sleep(350);
+    await id(a, 'leave').click();
+    await id(a, 'leave-yes').click();
+    await id(a, 'create').waitFor();
+    assert.strictEqual(await a.getByTestId('room-resume').count(), 0);
+    ok('המארח מסיר שחקן והוא מקבל הודעה בבית, ויציאה מהחדר שואלת קודם');
+
+    // ---------- משחק יחיד ----------
+    await id(a, 'solo').click();
+    await id(a, 'solo-start').waitFor();
+    assert.strictEqual(await id(a, 'sn0').inputValue(), 'רועי');
+    await id(a, 'set-count-5').click();
+    await id(a, 'set-secs-0').click();
+    await shot(a, 'app-9-solo-setup');
+    await id(a, 'solo-start').click();
+    for (let i = 0; i < 5; i++) {
+      await a.waitForFunction((k) => document.body.textContent.includes(`שאלה ${k} מתוך 5`) && document.querySelector('[data-testid="qtext"]'), i + 1);
+      assert.strictEqual(await a.getByTestId('tnum').count(), 0, 'בלי שעון');
+      const r = await rightIndex(a);
+      await id(a, 'opt' + (i === 4 ? (r + 1) % 4 : r)).click();
+      await id(a, 'banner').waitFor();
+      assert.strictEqual(await a.getByTestId('board-row').count(), 0);
+      await id(a, 'next').click();
+    }
+    await id(a, 'end-title').waitFor();
+    assert.ok(/2,600 נקודות/.test(await txt(a, 'end-title')), 'ניקוד: ' + await txt(a, 'end-title'));
+    assert.ok((await a.textContent('body')).includes('שיא אישי חדש'));
+    await shot(a, 'app-10-solo-end');
+    await id(a, 'end-exit').click();
+    await id(a, 'solo-start').waitFor();
+    // שני שחקנים על טלפון אחד, עם שעון
+    await id(a, 'solo-add').click();
+    await id(a, 'solo-start').click();
+    await a.waitForFunction(() => /חסר שם לשחקן 2/.test(document.querySelector('[data-testid="solo-note"]').textContent));
+    await id(a, 'sn1').fill('מיכל');
+    await id(a, 'set-secs-10').click();
+    await id(a, 'solo-start').click();
+    await id(a, 'ready').waitFor();
+    assert.ok((await a.textContent('body')).includes('התור של רועי'));
+    await shot(a, 'app-11-pass');
+    await id(a, 'ready').click();
+    await waitOpen(a);
+    await id(a, 'opt' + await rightIndex(a)).click();
+    await id(a, 'banner').waitFor();
+    await id(a, 'next').click();
+    await id(a, 'ready').waitFor();
+    assert.ok((await a.textContent('body')).includes('התור של מיכל'));
+    await id(a, 'ready').click();
+    await id(a, 'tnum').waitFor();
+    await id(a, 'banner').waitFor({ timeout: 16000 }); // לא עונים: השעון חושף
+    assert.ok(/הזמן נגמר|השעון ניצח|חשבנו יותר מדי/.test(await txt(a, 'banner')));
+    await id(a, 'leave').click();
+    await id(a, 'leave-yes').click();
+    await id(a, 'create').waitFor();
+    ok('משחק יחיד: בלי שעון, ניקוד ושיא אישי, שני שחקנים בהעברת טלפון, והשעון חושף כשלא עונים');
+
+    // ---------- בלי אינטרנט ----------
+    await a.context().setOffline(true);
+    await id(a, 'create').click();
+    await a.waitForFunction(() => /אין חיבור לשרת/.test(document.querySelector('[data-testid="note"]').textContent), null, { timeout: 15000 });
+    await id(a, 'solo').click();
+    await id(a, 'solo-del-1').click();
+    await id(a, 'set-secs-0').click();
+    await id(a, 'solo-start').click();
+    await id(a, 'qtext').waitFor();
+    await id(a, 'opt0').click();
+    await id(a, 'banner').waitFor();
+    await a.context().setOffline(false);
+    ok('בלי אינטרנט: פתיחת חדר מציגה הודעה ברורה, ומשחק יחיד עובד');
+
+    const real = errors.filter((e) => !/Failed to load resource|net::ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(e));
+    assert.deepStrictEqual(real, [], 'שגיאות בקונסול');
+    ok('אין שגיאות בקונסול');
+    console.log(`app e2e: ${n} בדיקות עברו`);
+  } catch (e) {
+    console.error('X נכשל: ' + (e && e.stack || e));
+    if (errors.length) console.error('קונסול:\n' + errors.join('\n'));
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+    proxy.close();
+    srv.kill();
+  }
+})();

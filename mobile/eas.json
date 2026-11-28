@@ -1,0 +1,25 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "production": {}
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "appName": "טריוויה - אונליין",
+        "language": "he",
+        "sku": "com.roikodev.trivia",
+        "appleTeamId": "22UJU5D3F4"
+      }
+    }
+  }
+}

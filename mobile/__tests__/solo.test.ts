@@ -1,0 +1,174 @@
+// בדיקות למנוע המשחק היחיד שבאפליקציה, ולכך שהשאלות והניקוד זהים לאתר.
+import fs from 'fs';
+import path from 'path';
+import { BANK, E, FACTS, JOKES, cleanName, num } from '../src/data';
+import type { GameState } from '../src/net/room';
+import { Solo, bestKey, cleanCfg, type SoloCfg } from '../src/solo';
+
+// מחולל אקראי קבוע, כדי שהבדיקות יחזרו על עצמן
+function seeded(seed: number) {
+  let a = seed >>> 0;
+  return (n: number) => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return (((t ^ (t >>> 14)) >>> 0) % n); };
+}
+
+function setup(seed = 7) {
+  const states: GameState[] = [];
+  const store = { seen: [] as string[], best: {} as Record<string, number> };
+  const solo = new Solo({
+    rnd: seeded(seed), emit: (s) => states.push(s),
+    seen: () => store.seen, saveSeen: (ids) => { store.seen = ids; },
+    best: (k) => store.best[k] || 0, saveBest: (k, v) => { store.best[k] = v; },
+  });
+  const last = () => states[states.length - 1];
+  return { solo, states, store, last };
+}
+const BY_TEXT = new Map(BANK.map((q) => [q.q, q]));
+const rightOf = (s: GameState) => s.q!.opts.indexOf(BY_TEXT.get(s.q!.text)!.a[0]);
+
+beforeEach(() => { jest.useFakeTimers(); jest.setSystemTime(new Date('2026-11-28T10:00:00Z')); });
+afterEach(() => { jest.useRealTimers(); });
+
+test('העותק של המנוע והשאלות באפליקציה זהה לאתר', () => {
+  for (const f of ['engine.js', 'questions.js']) {
+    const site = fs.readFileSync(path.join(__dirname, '..', '..', 'public', f), 'utf8');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'data', f), 'utf8');
+    expect(app).toBe(site);
+  }
+  expect(BANK.length).toBeGreaterThanOrEqual(600);
+  expect(JOKES.length).toBeGreaterThanOrEqual(50);
+  expect(FACTS.length).toBeGreaterThanOrEqual(30);
+});
+
+test('משחק יחיד בלי שעון: 5 שאלות, ניקוד של 600 לתשובה נכונה, בונוס רצף, ושיא אישי נשמר', () => {
+  const { solo, last, states, store } = setup();
+  const cfg: SoloCfg = { names: ['רועי'], count: 5, secs: 0, level: 'mix' };
+  solo.start(cfg);
+  expect(last().phase).toBe('ask');
+  expect(last().local).toBe(true);
+  expect(last().total).toBe(5);
+  const texts = new Set<string>();
+  for (let i = 0; i < 5; i++) {
+    const s = last();
+    expect(s.phase).toBe('ask');
+    expect(s.q!.endsAt).toBe(0);
+    expect(s.q!.opts).toHaveLength(4);
+    expect((s as unknown as { q: { correct?: number } }).q.correct).toBeUndefined(); // התשובה הנכונה לא נמצאת במצב שמציירים
+    texts.add(s.q!.text);
+    solo.act('answer', { choice: rightOf(s) });
+    const v = last();
+    expect(v.phase).toBe('reveal');
+    expect(v.reveal!.results.p0.ok).toBe(true);
+    expect(v.reveal!.results.p0.gain).toBe(600 + (i >= 2 ? 100 : 0));
+    expect(v.reveal!.x.length).toBeGreaterThan(0);
+    expect(v.reveal!.lastQ).toBe(i === 4);
+    solo.act('next');
+  }
+  expect(texts.size).toBe(5);
+  const end = last();
+  expect(end.phase).toBe('end');
+  expect(end.players[0].score).toBe(600 * 5 + 300);
+  expect(end.final!.asked).toBe(5);
+  expect(end.final!.record).toBe(true);
+  expect(end.final!.titles.some((t) => t.key === 'perfect')).toBe(true);
+  expect(store.best[bestKey(cfg)]).toBe(3300);
+  expect(store.seen).toHaveLength(5);
+  expect(states.every((s) => s.code === '' && s.hostId === 'p0')).toBe(true);
+
+  // משחק נוסף: שאלות חדשות, והשיא הקודם מוצג
+  solo.act('start');
+  for (let i = 0; i < 5; i++) { expect(texts.has(last().q!.text)).toBe(false); solo.act('answer', { choice: (rightOf(last()) + 1) % 4 }); solo.act('next'); }
+  expect(last().phase).toBe('end');
+  expect(last().players[0].score).toBe(0);
+  expect(last().final!.record).toBe(false);
+  expect(last().final!.best).toBe(3300);
+  expect(store.seen).toHaveLength(10);
+});
+
+test('שעון: אי אפשר לענות בזמן הקריאה, תשובה מהירה שווה יותר, וכשהזמן נגמר השאלה נחשפת לבד', () => {
+  const { solo, last } = setup(11);
+  solo.start({ names: ['נועה'], count: 5, secs: 10, level: 'mix' });
+  let s = last();
+  expect(s.q!.startsAt - Date.now()).toBe(1500);
+  expect(s.q!.endsAt - s.q!.startsAt).toBe(10000);
+  solo.act('answer', { choice: rightOf(s) }); // עוד קוראים את השאלה
+  expect(last().phase).toBe('ask');
+  expect(last().q!.mine).toBeNull();
+  jest.advanceTimersByTime(1500);
+  solo.act('answer', { choice: rightOf(s) });
+  expect(last().phase).toBe('reveal');
+  expect(last().reveal!.results.p0.gain).toBe(1000);
+  solo.act('next');
+  s = last();
+  jest.advanceTimersByTime(1500 + 5000);
+  solo.act('answer', { choice: rightOf(s) });
+  expect(last().reveal!.results.p0.gain).toBe(800);
+  solo.act('next');
+  jest.advanceTimersByTime(1500 + 10000); // לא עונים
+  expect(last().phase).toBe('reveal');
+  expect(last().reveal!.results.p0.c).toBeNull();
+  expect(last().players[0].streak).toBe(0);
+  solo.act('answer', { choice: 0 }); // אחרי החשיפה כבר אי אפשר
+  expect(last().phase).toBe('reveal');
+});
+
+test('כמה שחקנים על טלפון אחד: מעבירים את הטלפון, תורות לפי הסדר, וטבלה בסוף', () => {
+  const { solo, last } = setup(3);
+  solo.start({ names: ['אבא', 'אמא', 'יעל'], count: 5, secs: 0, level: 'easy' });
+  expect(last().total).toBe(15);
+  const order: string[] = [];
+  for (let i = 0; i < 15; i++) {
+    expect(last().phase).toBe('pass');
+    expect(last().q).toBeNull(); // השאלה לא נראית עד שהטלפון עבר
+    order.push(last().you!);
+    solo.act('ready');
+    const s = last();
+    expect(s.phase).toBe('ask');
+    expect(BY_TEXT.get(s.q!.text)!.d).toBe(1); // רמה קלה
+    solo.act('answer', { choice: s.you === 'p0' ? rightOf(s) : (rightOf(s) + 1) % 4 });
+    solo.act('next');
+  }
+  expect(order.slice(0, 6)).toEqual(['p0', 'p1', 'p2', 'p0', 'p1', 'p2']);
+  const end = last();
+  expect(end.phase).toBe('end');
+  expect(E.ranked(end.players)[0].name).toBe('אבא');
+  expect(end.players.find((p) => p.id === 'p0')!.ok).toBe(5);
+  expect(end.final!.best).toBeUndefined(); // שיא אישי רק במשחק של שחקן אחד
+  expect(new Set(end.players.map((p) => p.avatar)).size).toBe(3);
+});
+
+test('בדיחות ועובדות קופצות לסירוגין כל שאלה שלישית, ולא אחרי השאלה האחרונה', () => {
+  const { solo, last } = setup(5);
+  solo.start({ names: ['דן'], count: 15, secs: 0, level: 'mix' });
+  const breaks: (string | null)[] = [];
+  for (let i = 0; i < 15; i++) { solo.act('answer', { choice: 0 }); breaks.push(last().reveal!.jk); if (last().reveal!.jk) expect(last().reveal!.joke!.length).toBeGreaterThan(5); solo.act('next'); }
+  expect(breaks.map((b, i) => (b ? i + 1 : 0)).filter(Boolean)).toEqual([3, 6, 9, 12]);
+  expect(breaks.filter(Boolean)).toEqual(['joke', 'fact', 'joke', 'fact']);
+});
+
+test('עצירה באמצע: השעון מתבטל ושום מצב לא נשלח אחר כך', () => {
+  const { solo, states } = setup();
+  solo.start({ names: ['דן'], count: 5, secs: 10, level: 'mix' });
+  const n = states.length;
+  solo.stop();
+  jest.advanceTimersByTime(60000);
+  solo.act('answer', { choice: 0 });
+  expect(states.length).toBe(n);
+  expect(solo.active).toBe(false);
+});
+
+test('הגדרות שמורות מנוקות: ערכים לא מוכרים חוזרים לברירת המחדל', () => {
+  expect(cleanCfg(null)).toEqual({ names: [''], count: 10, secs: 15, level: 'mix' });
+  expect(cleanCfg({ names: [], count: 7, secs: 99, level: 'hard' })).toEqual({ names: [''], count: 10, secs: 15, level: 'mix' });
+  expect(cleanCfg({ names: ['a', 'b'], count: 20, secs: 0, level: 'easy' })).toEqual({ names: ['a', 'b'], count: 10, secs: 0, level: 'easy' });
+  expect(cleanCfg({ names: new Array(9).fill('x'.repeat(40)) }).names).toHaveLength(6);
+  expect(cleanCfg({ names: ['x'.repeat(40)] }).names[0]).toHaveLength(16);
+});
+
+test('עזרים: מספרים עם פסיקים וניקוי שמות', () => {
+  expect(num(0)).toBe('0');
+  expect(num(950)).toBe('950');
+  expect(num(12345)).toBe('12,345');
+  expect(num(undefined)).toBe('0');
+  expect(cleanName('  רועי   טאבה <b> ')).toBe('רועי טאבה b');
+  expect(cleanName('א'.repeat(30))).toHaveLength(16);
+});
