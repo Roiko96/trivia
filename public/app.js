@@ -364,6 +364,17 @@
   }
   const levelName = (l) => (l === 'easy' ? 'קל' : l === 'hard' ? 'קשה' : 'מעורב');
   // קישור למשחק השני שלנו. נפתח בלשונית חדשה, כדי שמי שנמצא בחדר לא יאבד אותו.
+  // הורדת האפליקציה: התגים הרשמיים של אפל ושל גוגל, בלי שום שינוי בקבצים (שמורים אצלנו, בלי טעינה מאתרים אחרים).
+  // באייפון ובאייפד רק App Store, באנדרואיד רק Google Play, ובמחשב שניהם. לפי הכללים של אפל, App Store ראשון בשורה.
+  const STORE_IOS = 'https://apps.apple.com/il/app/id6840268200';
+  const STORE_ANDROID = 'https://play.google.com/store/apps/details?id=com.roikodev.trivia';
+  const PLAT = (() => {
+    const ua = navigator.userAgent || '';
+    if (/android/i.test(ua)) return 'android';
+    if (/iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
+    return '';
+  })();
+  const stores = () => `<section class="stores" aria-labelledby="stores-h"><h2 id="stores-h" class="stores-h">גם באפליקציה</h2><div class="stores-row">${PLAT === 'android' ? '' : `<a class="store" href="${STORE_IOS}" target="_blank" rel="noopener" data-fid="store-ios"><img src="/icons/badge-app-store-he.svg" alt="להורדה ב-App Store" width="139" height="48"><span class="sr"> (נפתח בלשונית חדשה)</span></a>`}${PLAT === 'ios' ? '' : `<a class="store" href="${STORE_ANDROID}" target="_blank" rel="noopener" data-fid="store-android"><img class="gp" src="/icons/badge-google-play-he.png" alt="כעת ב-Google Play" width="185" height="71"><span class="sr"> (נפתח בלשונית חדשה)</span></a>`}</div></section>`;
   const promo = () => `<a class="promo" href="https://tod.roikodev.com/" target="_blank" rel="noopener" data-fid="promo-tod"><span class="promo-ic" aria-hidden="true">🎭</span><span class="promo-t"><small>עוד משחק מאיתנו</small><b>אמת או חובה - אונליין</b><span>משחק חברתי לערב עם חברים, למשפחה ולזוגות</span><span class="sr"> (נפתח בלשונית חדשה)</span></span><span class="promo-go" aria-hidden="true">‹</span></a>`;
   // ציור לשאלה (דגלים): מלבנים ועיגולים בלבד, מצוירים כאן בלי קובצי תמונה
   const qimg = (g) => (g && Array.isArray(g.s) ? `<div class="qimg" role="img" aria-label="${esc(g.alt)}"><svg viewBox="0 0 ${Number(g.w)} ${Number(g.h)}" style="aspect-ratio:${Number(g.w)}/${Number(g.h)}" aria-hidden="true" focusable="false">${g.s.map((x) => (x[0] === 'c' ? `<circle cx="${Number(x[1])}" cy="${Number(x[2])}" r="${Number(x[3])}" fill="${esc(x[4])}"/>` : `<rect x="${Number(x[1])}" y="${Number(x[2])}" width="${Number(x[3])}" height="${Number(x[4])}" fill="${esc(x[5])}"/>`)).join('')}</svg></div>` : '');
@@ -400,6 +411,7 @@
         <button class="btn gray small" data-act="share-site" data-fid="share-site"><span aria-hidden="true">📲</span> שיתוף</button>
       </div>`}
       ${invited ? '' : vDaily()}
+      ${invited ? '' : stores()}
       ${invited ? '' : promo()}
       <p class="consent">בכניסה למשחק מסכימים ל<a href="/terms.html">תנאי השימוש</a> ול<a href="/privacy.html">מדיניות הפרטיות</a>.</p>
       ${legal()}`;

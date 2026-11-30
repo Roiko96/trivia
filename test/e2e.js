@@ -466,6 +466,65 @@ async function answerWhenOpen(page, how) {
     await pic.close();
     ok('שאלת היום בעמוד הראשי (נשמרת ליום), שאלות עם ציור של דגל, וחבילת חגים במשחק יחיד');
 
+    // ---------- הורדת האפליקציה: התגים הרשמיים, קישור ישיר לחנות, לפי סוג הטלפון ----------
+    const UA = {
+      ios: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+      android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36',
+    };
+    const storeInfo = (pg) => pg.evaluate(() => Array.from(document.querySelectorAll('.store')).map((a) => {
+      const img = a.querySelector('img'); const r = img.getBoundingClientRect(); const ra = a.getBoundingClientRect();
+      return { fid: a.dataset.fid, href: a.href, target: a.target, rel: a.rel, alt: img.alt, loaded: img.complete && img.naturalWidth > 0, nat: [img.naturalWidth, img.naturalHeight], h: r.height, w: r.width, boxH: ra.height, top: ra.top };
+    }));
+    for (const [who, opt, want] of [
+      ['stores-desktop', { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 }, ['store-ios', 'store-android']],
+      ['stores-ios', { userAgent: UA.ios }, ['store-ios']],
+      ['stores-android', { userAgent: UA.android }, ['store-android']],
+    ]) {
+      const pg = await phone(browser, who, opt);
+      await pg.goto(B + '/');
+      await pg.waitForSelector('.stores img');
+      await pg.waitForFunction(() => Array.from(document.querySelectorAll('.stores img')).every((i) => i.complete && i.naturalWidth > 0));
+      const st = await storeInfo(pg);
+      assert.deepStrictEqual(st.map((x) => x.fid), want, who + ': תגים');
+      for (const x of st) {
+        assert.ok(x.loaded, who + ': התמונה נטענה ' + x.fid);
+        assert.strictEqual(x.target, '_blank'); assert.ok(/noopener/.test(x.rel));
+        if (x.fid === 'store-ios') {
+          assert.strictEqual(x.href, 'https://apps.apple.com/il/app/id6840268200');
+          assert.strictEqual(x.alt, 'להורדה ב-App Store');
+          assert.ok(Math.abs(x.h - 48) < 0.6, 'App Store בגובה 48: ' + x.h);
+        } else {
+          assert.strictEqual(x.href, 'https://play.google.com/store/apps/details?id=com.roikodev.trivia');
+          assert.strictEqual(x.alt, 'כעת ב-Google Play');
+          assert.deepStrictEqual(x.nat, [646, 250]);
+          assert.ok(Math.abs(x.h * 168 / 250 - 48) < 0.6, 'התג של גוגל עצמו בגובה 48: ' + x.h * 168 / 250);
+          assert.ok(Math.abs(x.boxH - 48) < 1, 'השוליים השקופים של גוגל לא תופסים מקום: ' + x.boxH);
+        }
+      }
+      if (st.length === 2) {
+        const [ios, gp] = await pg.evaluate(() => Array.from(document.querySelectorAll('.store')).map((a) => a.getBoundingClientRect().left));
+        assert.ok(ios > gp, 'App Store ראשון בשורה (מימין, בעברית)');
+        assert.ok(Math.abs(st[0].top - st[1].top) < 1, 'שני התגים באותה שורה');
+      }
+      assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, who + ': בלי גלילה אופקית');
+      await pg.locator('.stores').scrollIntoViewIfNeeded();
+      assert.strictEqual(await axe(pg, 'תגי חנויות ' + who), 0, who + ': ' + axeIssues.join('\n'));
+      await shot(pg, 'stores-' + who.split('-')[1]);
+      await pg.context().close();
+    }
+    // מי שהגיע מקישור הזמנה לחדר רואה רק את ההצטרפות, בלי תגים
+    const inv = await phone(browser, 'stores-invited');
+    await inv.goto(B + '/ABCD');
+    await inv.waitForSelector('#name');
+    assert.strictEqual(await inv.locator('.stores').count(), 0, 'אין תגים במסך הצטרפות מהזמנה');
+    await inv.context().close();
+    // סימנים מסחריים בתנאי השימוש
+    const tm = await phone(browser, 'stores-terms');
+    await tm.goto(B + '/terms.html');
+    assert.ok(/App Store הוא סימן שירות של Apple Inc/.test(await tm.textContent('body')) && /Google Play and the Google Play logo are trademarks of Google LLC/.test(await tm.textContent('body')));
+    await tm.context().close();
+    ok('הורדת האפליקציה: התגים הרשמיים של אפל וגוגל, קישור ישיר לחנות, גובה שווה, App Store ראשון, רק התג המתאים בטלפון, סימנים מסחריים בתנאים');
+
     // ---------- דפים משפטיים ----------
     for (const [f, h] of [['privacy', 'מדיניות פרטיות'], ['terms', 'תנאי שימוש'], ['accessibility', 'הצהרת נגישות']]) {
       await solo.goto(`${B}/${f}.html`);
@@ -482,7 +541,7 @@ async function answerWhenOpen(page, how) {
     const seen = [];
     await kb.waitForSelector('.daily .dopt');
     for (let i = 0; i < 20; i++) { await kb.keyboard.press('Tab'); const f = await kb.evaluate(() => { const a = document.activeElement; if (a === document.body) return ''; const st = getComputedStyle(a); return (a.dataset.fid || a.getAttribute('href') || a.className) + '|' + (st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2 ? 'ring' : 'no-ring'); }); if (f) seen.push(f); }
-    for (const want of ['#app', 'name', 'create', 'code', 'join', 'solo', 'howto', 'share-site', 'daily0', 'daily3', 'promo-tod', '/terms.html', '/privacy.html', '/accessibility.html']) assert.ok(seen.some((s) => s.startsWith(want + '|')), 'לא הגעתי במקלדת אל: ' + want + ' · ' + seen.join(', '));
+    for (const want of ['#app', 'name', 'create', 'code', 'join', 'solo', 'howto', 'share-site', 'daily0', 'daily3', 'store-ios', 'store-android', 'promo-tod', '/terms.html', '/privacy.html', '/accessibility.html']) assert.ok(seen.some((s) => s.startsWith(want + '|')), 'לא הגעתי במקלדת אל: ' + want + ' · ' + seen.join(', '));
     assert.ok(seen.every((s) => s.endsWith('|ring')), 'כל מה שמקבל מיקוד מסומן: ' + seen.filter((s) => !s.endsWith('|ring')).join(', '));
     // הגדלה: 200% (מסך צר של 640) בלי גלילה אופקית
     await kb.setViewportSize({ width: 320, height: 640 });

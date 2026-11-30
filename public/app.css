@@ -322,6 +322,16 @@ button.dopt:active { transform: scale(.97); }
 .promo-t span { font-size: 14px; color: var(--label2); }
 .promo-go { flex: none; font-size: 26px; color: var(--label2); line-height: 1; }
 
+/* ---------- הורדת האפליקציה: התגים הרשמיים, בגובה שווה (48px), עם מרווח של רבע מהגובה לפחות ---------- */
+.stores { text-align: center; }
+.stores-h { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--label2); }
+.stores-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 16px; }
+.store { display: inline-flex; border-radius: 9px; line-height: 0; }
+.store img { display: block; height: 48px; width: auto; }
+/* בקובץ של גוגל יש שוליים שקופים מובנים (41 מתוך 250 בכל צד). מציגים אותו בגודל שבו התג עצמו בגובה 48, ומבטלים את השוליים בפריסה בלבד */
+.store img.gp { height: 71.43px; margin: -11.71px; }
+.store:active { transform: scale(.985); }
+
 /* ---------- חדר נעול ---------- */
 .locknote { margin: 12px 0 0; font-size: 15px; text-align: center; color: var(--label2); }
 .locknote .link { display: inline; font-size: 15px; }
