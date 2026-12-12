@@ -326,10 +326,13 @@ async function edges() {
   assert.ok(/<html lang="he" dir="rtl">/.test(html));
   assert.strictEqual(await fetch(B + '/ABCD').then((r) => r.text()), html, 'קישור לחדר מגיש את העמוד הראשי');
   assert.ok(!/"order"/.test(JSON.stringify(html)));
-  for (const f of ['/app.js', '/app.css', '/engine.js', '/questions.js', '/qrcode.js', '/sw.js', '/manifest.webmanifest', '/privacy.html', '/terms.html', '/accessibility.html', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/og.jpg']) {
+  for (const f of ['/app.js', '/app.css', '/engine.js', '/questions.js', '/qrcode.js', '/sw.js', '/manifest.webmanifest', '/privacy.html', '/terms.html', '/accessibility.html', '/sheelot-trivia.html', '/sheelot-trivia-israel.html', '/sheelot-trivia-pesach.html', '/sitemap.xml', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/og.jpg']) {
     const r = await fetch(B + f); const body = Buffer.from(await r.arrayBuffer());
     assert.ok(r.status === 200 && body.length > 200 && !body.toString('utf8', 0, 60).includes('<!doctype html>') === !/\.html$/.test(f), 'קובץ חסר או שגוי: ' + f);
   }
+  const rb = await fetch(B + '/robots.txt'), sm = await fetch(B + '/sitemap.xml'), smt = await sm.text();
+  assert.ok(rb.status === 200 && /text\/plain/.test(rb.headers.get('content-type')) && /Sitemap: https:\/\/trivia\.roikodev\.com\/sitemap\.xml/.test(await rb.text()), 'robots.txt מוגש ומפנה למפת האתר');
+  assert.ok(/application\/xml/.test(sm.headers.get('content-type')) && (smt.match(/<loc>/g) || []).length === 18, 'מפת האתר מוגשת כ-XML עם 18 כתובות');
   const trav = await fetch(B + '/..%2f..%2fserver.js').then((r) => r.text());
   assert.ok(!/createServer/.test(trav), 'אין יציאה מתיקיית public');
   assert.strictEqual((await fetch(B + '/api/nothing')).status, 404);

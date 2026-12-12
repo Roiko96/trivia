@@ -356,7 +356,7 @@
   };
 
   // ---------- views ----------
-  const legal = () => `<footer class="legal"><p><a href="/privacy.html">מדיניות פרטיות</a> · <a href="/terms.html">תנאי שימוש</a> · <a href="/accessibility.html">הצהרת נגישות</a></p><p>פיתוח - <a href="https://roikodev.com" rel="noopener">roikodev.com</a></p></footer>`;
+  const legal = () => `<footer class="legal"><p><a href="/sheelot-trivia.html">שאלות טריוויה עם תשובות</a></p><p><a href="/privacy.html">מדיניות פרטיות</a> · <a href="/terms.html">תנאי שימוש</a> · <a href="/accessibility.html">הצהרת נגישות</a></p><p>פיתוח - <a href="https://roikodev.com" rel="noopener">roikodev.com</a></p></footer>`;
   const top = (mid, end = '') => `<div class="top"><div class="start"><button class="tbtn" data-act="leave" data-fid="leave" aria-label="יציאה מהמשחק"><span aria-hidden="true">✕</span></button><button class="tbtn" data-act="mute" data-fid="mute" aria-pressed="${Snd.on}" aria-label="צלילים"><span aria-hidden="true">${Snd.on ? '🔊' : '🔇'}</span></button></div><div class="mid">${mid}</div><div class="end">${end}</div></div>`;
   const ava = (p, cls = '') => `<span class="ava ${cls}" style="--c:${esc(p.color)}" aria-hidden="true">${esc(p.avatar)}</span>`;
   function pills(label, k, opts, cur, extra = '') {

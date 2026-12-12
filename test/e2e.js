@@ -525,6 +525,34 @@ async function answerWhenOpen(page, how) {
     await tm.context().close();
     ok('הורדת האפליקציה: התגים הרשמיים של אפל וגוגל, קישור ישיר לחנות, גובה שווה, App Store ראשון, רק התג המתאים בטלפון, סימנים מסחריים בתנאים');
 
+    // ---------- עמודי התוכן לגוגל ----------
+    {
+      const seo = require('../tools/mkseo.js'); const fsx = require('fs'), px = require('path');
+      for (const f of seo.pages) {
+        const raw = fsx.readFileSync(px.join(__dirname, '..', 'public', f), 'utf8');
+        await solo.goto(`${B}/${f}`);
+        const ld = await solo.evaluate(() => { try { return JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent); } catch (e) { return null; } });
+        assert.ok(ld && ld.url === 'https://trivia.roikodev.com/' + f, f + ': נתונים מובנים');
+        assert.strictEqual(await solo.locator('link[rel=canonical]').getAttribute('href'), 'https://trivia.roikodev.com/' + f);
+        assert.ok((await txt(solo, 'h1')).startsWith('שאלות טריוויה'), f + ': כותרת');
+        assert.ok((raw.match(/<details>/g) || []).length >= 13, f + ': השאלות והתשובות נמצאות בקוד העמוד עצמו');
+        assert.strictEqual(await solo.locator('a.btn').first().getAttribute('href'), '/');
+        assert.strictEqual(await axe(solo, f), 0, f + ': ' + axeIssues.join('\n'));
+      }
+      const tp = seo.TOPICS[0], q0 = seo.pick(tp)[0];
+      await solo.goto(`${B}/${seo.file(tp)}`);
+      assert.strictEqual(await solo.locator('ol.qs > li').count(), seo.PER);
+      assert.strictEqual(await solo.locator('ol.qs > li h2').first().innerText(), q0.q);
+      assert.ok(!(await solo.locator('ol.qs > li details p').first().isVisible()), 'התשובה סגורה עד שלוחצים');
+      await solo.locator('ol.qs > li summary').first().click();
+      assert.ok((await solo.locator('ol.qs > li details p').first().innerText()).startsWith(q0.a[0]), 'לחיצה פותחת את התשובה הנכונה');
+      assert.strictEqual(await solo.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'בלי גלילה לצדדים');
+      await shot(solo, '24-seo-topic');
+      const home = fsx.readFileSync(px.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+      assert.ok(home.includes('<link rel="canonical" href="https://trivia.roikodev.com/">') && home.includes('app-id=6840268200') && JSON.parse(home.match(/ld\+json">(.*?)<\/script>/)[1]));
+      ok(`עמודי התוכן לגוגל: ${seo.pages.length} עמודים עם שאלות ותשובות בקוד העמוד, נתונים מובנים, כתובת קנונית, נגישות, והתשובה נפתחת בלחיצה`);
+    }
+
     // ---------- דפים משפטיים ----------
     for (const [f, h] of [['privacy', 'מדיניות פרטיות'], ['terms', 'תנאי שימוש'], ['accessibility', 'הצהרת נגישות']]) {
       await solo.goto(`${B}/${f}.html`);
@@ -540,8 +568,8 @@ async function answerWhenOpen(page, how) {
     await kb.goto(B + '/');
     const seen = [];
     await kb.waitForSelector('.daily .dopt');
-    for (let i = 0; i < 20; i++) { await kb.keyboard.press('Tab'); const f = await kb.evaluate(() => { const a = document.activeElement; if (a === document.body) return ''; const st = getComputedStyle(a); return (a.dataset.fid || a.getAttribute('href') || a.className) + '|' + (st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2 ? 'ring' : 'no-ring'); }); if (f) seen.push(f); }
-    for (const want of ['#app', 'name', 'create', 'code', 'join', 'solo', 'howto', 'share-site', 'daily0', 'daily3', 'store-ios', 'store-android', 'promo-tod', '/terms.html', '/privacy.html', '/accessibility.html']) assert.ok(seen.some((s) => s.startsWith(want + '|')), 'לא הגעתי במקלדת אל: ' + want + ' · ' + seen.join(', '));
+    for (let i = 0; i < 22; i++) { await kb.keyboard.press('Tab'); const f = await kb.evaluate(() => { const a = document.activeElement; if (a === document.body) return ''; const st = getComputedStyle(a); return (a.dataset.fid || a.getAttribute('href') || a.className) + '|' + (st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2 ? 'ring' : 'no-ring'); }); if (f) seen.push(f); }
+    for (const want of ['#app', 'name', 'create', 'code', 'join', 'solo', 'howto', 'share-site', 'daily0', 'daily3', 'store-ios', 'store-android', 'promo-tod', '/sheelot-trivia.html', '/terms.html', '/privacy.html', '/accessibility.html']) assert.ok(seen.some((s) => s.startsWith(want + '|')), 'לא הגעתי במקלדת אל: ' + want + ' · ' + seen.join(', '));
     assert.ok(seen.every((s) => s.endsWith('|ring')), 'כל מה שמקבל מיקוד מסומן: ' + seen.filter((s) => !s.endsWith('|ring')).join(', '));
     // הגדלה: 200% (מסך צר של 640) בלי גלילה אופקית
     await kb.setViewportSize({ width: 320, height: 640 });
