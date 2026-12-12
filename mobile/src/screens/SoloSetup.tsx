@@ -1,12 +1,12 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 import type { Routes } from '../../App';
 import { E, PACK_OPTS, cleanName, type Level } from '../data';
 import { warn } from '../haptics';
 import { useSolo } from '../soloStore';
 import { C, PAD, R } from '../theme';
-import { Button, Card, Dock, Pills, Press, Screen, Txt } from '../ui/base';
+import { Button, Card, Dock, Pills, Press, Screen, Scroll, Txt } from '../ui/base';
 
 const LEVEL_OPTS: [Level, string][] = [['mix', 'מעורב'], ['hard', 'קשה'], ['easy', 'קל, למשפחה']];
 
@@ -36,7 +36,7 @@ export default function SoloSetup({ navigation }: NativeStackScreenProps<Routes,
   return (
     <Screen>
       <KeyboardAvoidingView style={s.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <Scroll contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <Press haptic={false} onPress={() => navigation.goBack()} label="חזרה" testID="back"><Txt style={s.back}>‹ חזרה</Txt></Press>
           <Txt style={s.h} accessibilityRole="header">משחק יחיד 📱</Txt>
           <Txt style={s.sub}>משחקים על הטלפון הזה, גם בלי אינטרנט. לבד, או מעבירים את הטלפון בין כמה שחקנים.</Txt>
@@ -56,7 +56,7 @@ export default function SoloSetup({ navigation }: NativeStackScreenProps<Routes,
             <Pills id="pack" title="חבילת שאלות" options={PACK_OPTS} value={c.pack} onPick={(v) => set({ pack: v })} />
           </Card>
           <Txt testID="solo-note" style={[s.note, !!note && s.bad]} accessibilityLiveRegion="polite">{note || ' '}</Txt>
-        </ScrollView>
+        </Scroll>
         <Dock><Button testID="solo-start" title="מתחילים ▶" onPress={start} /></Dock>
       </KeyboardAvoidingView>
     </Screen>

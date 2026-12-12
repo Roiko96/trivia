@@ -1,9 +1,9 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { Routes } from '../../App';
 import { C, PAD, R } from '../theme';
-import { Button, Dock, Screen, Txt } from '../ui/base';
+import { Button, Dock, Screen, Scroll, Txt } from '../ui/base';
 
 const STEPS: [string, string, string][] = [
   ['🎉', 'פותחים חדר', 'שולחים לחברים את הקוד או את הקישור. עד 12 משתתפים בחדר, מהאפליקציה או מהדפדפן.'],
@@ -16,7 +16,7 @@ const STEPS: [string, string, string][] = [
 export default function Guide({ navigation }: NativeStackScreenProps<Routes, 'Guide'>) {
   return (
     <Screen>
-      <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
+      <Scroll contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
         <Txt style={s.h} accessibilityRole="header">איך משחקים?</Txt>
         {STEPS.map(([e, t, d], i) => (
           <View key={t} style={s.step} testID="guide-step" accessible>
@@ -28,7 +28,7 @@ export default function Guide({ navigation }: NativeStackScreenProps<Routes, 'Gu
           </View>
         ))}
         <Txt style={s.note}>אין חברים בסביבה? יש משחק יחיד על הטלפון הזה, לבד או בהעברת הטלפון מיד ליד. אפשר לבחור יותר זמן לשאלה, ובמשחק יחיד גם לשחק בלי שעון. משחק יחיד עובד גם בלי אינטרנט.</Txt>
-      </ScrollView>
+      </Scroll>
       <Dock><Button testID="guide-close" title="הבנתי, משחקים" onPress={() => navigation.goBack()} /></Dock>
     </Screen>
   );

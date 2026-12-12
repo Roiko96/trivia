@@ -1,10 +1,11 @@
 // אבני בניין: מסך עם רקע, טקסט, כפתור שמגיב למגע, כרטיס, שורת בחירה, ואזור תחתון שנשאר מעל כפתורי המערכת.
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useRef } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewProps, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tap } from '../haptics';
 import { C, PAD, R } from '../theme';
+import { Glass } from './Glass';
 
 export const NATIVE = Platform.OS !== 'web';
 
@@ -15,12 +16,26 @@ export function Txt({ style, ...p }: TextProps & { style?: StyleProp<TextStyle> 
 // מסך מלא. הרקע נמשך מתחת לשורת המצב ולכפתורי המערכת, והתוכן נשאר באזור הבטוח.
 export function Screen({ children, top = true, style }: { children: React.ReactNode; top?: boolean; style?: StyleProp<ViewStyle> }) {
   const ins = useSafeAreaInsets();
+  const [h, setH] = useState(0);
+  const dock = useMemo(() => ({ h, setH }), [h]);
   return (
-    <View style={s.fill}>
-      <LinearGradient colors={C.bg} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill} />
-      <View style={[s.fill, { paddingTop: top ? ins.top : 0, paddingLeft: ins.left, paddingRight: ins.right }, style]}>{children}</View>
-    </View>
+    <DockCtx.Provider value={dock}>
+      <View style={s.fill}>
+        <LinearGradient colors={C.bg} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill} />
+        <View style={[s.fill, { paddingTop: top ? ins.top : 0, paddingLeft: ins.left, paddingRight: ins.right }, style]}>{children}</View>
+      </View>
+    </DockCtx.Provider>
   );
+}
+
+// הסרגל התחתון מודיע למסך מה הגובה שלו, והתוכן הנגלל נמשך מתחתיו ומקבל ריפוד באותו גובה.
+const DockCtx = createContext<{ h: number; setH: (n: number) => void }>({ h: 0, setH: () => {} });
+
+// גלילה שהתוכן שלה עובר מתחת לסרגל התחתון, כדי שהזכוכית תראה אותו. הפריט האחרון תמיד נגלל אל מעל הסרגל.
+export function Scroll({ style, contentContainerStyle, ...p }: ScrollViewProps) {
+  const { h } = useContext(DockCtx);
+  const base = Number((StyleSheet.flatten(contentContainerStyle) || {}).paddingBottom) || 0;
+  return <ScrollView {...p} style={[s.fill, style, h ? { marginBottom: -h } : null]} contentContainerStyle={[contentContainerStyle, h ? { paddingBottom: base + h } : null]} />;
 }
 
 // כפתור שמתכווץ מתחת לאצבע וחוזר בקפיץ
@@ -61,9 +76,16 @@ export function Button({ title, onPress, colors, kind = 'primary', disabled, tes
 }
 
 // אזור תחתון קבוע: תמיד מעל כפתורי המערכת של אנדרואיד ומעל פס הבית של אייפון
+// הוא צף מעל התוכן על משטח זכוכית (ב-iOS 26 הזכוכית של המערכת), ונשאר בזרימת המסך כדי שהמקלדת תדחוף אותו למעלה.
 export function Dock({ children }: { children: React.ReactNode }) {
   const ins = useSafeAreaInsets();
-  return <View style={[s.dock, { paddingBottom: Math.max(ins.bottom, 10) + 10 }]}>{children}</View>;
+  const { setH } = useContext(DockCtx);
+  useEffect(() => () => setH(0), [setH]);
+  return (
+    <View pointerEvents="box-none" style={[s.dockWrap, { paddingBottom: Math.max(ins.bottom, 10) }]} onLayout={(e) => setH(Math.round(e.nativeEvent.layout.height))}>
+      <Glass testID="dock" style={s.dock}>{children}</Glass>
+    </View>
+  );
 }
 
 export function Card({ children, style, label }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; label?: string }) {
@@ -107,7 +129,8 @@ const s = StyleSheet.create({
   btnSmall: { minHeight: 46, paddingHorizontal: 10 },
   btnTxt: { fontSize: 18, fontWeight: '800', textAlign: 'center' },
   btnTxtSmall: { fontSize: 15, fontWeight: '700' },
-  dock: { paddingHorizontal: PAD, paddingTop: 10, width: '100%', maxWidth: 560, alignSelf: 'center' },
+  dockWrap: { paddingHorizontal: 10, paddingTop: 8, width: '100%', maxWidth: 580, alignSelf: 'center' },
+  dock: { borderRadius: 26, paddingHorizontal: 10, paddingVertical: 10 },
   card: { backgroundColor: C.card, borderRadius: R.lg, padding: 16, marginTop: 14 },
   set: { marginBottom: 14 },
   setL: { fontSize: 14, color: C.mute, fontWeight: '700', marginBottom: 8 },

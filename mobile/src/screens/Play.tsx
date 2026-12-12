@@ -9,7 +9,7 @@ import { light, success, tap, warn } from '../haptics';
 import { NAME, SITE, type GameState, type Player, type Reaction } from '../net/room';
 import { play, useSound } from '../sound';
 import { C, PAD, R } from '../theme';
-import { Avatar, Button, Card, Dock, NATIVE, Pills, Press, Screen, Txt } from '../ui/base';
+import { Avatar, Button, Card, Dock, NATIVE, Pills, Press, Screen, Scroll, Txt } from '../ui/base';
 import { Pic, Qr } from '../ui/Pic';
 import { Sheet } from '../ui/Sheet';
 
@@ -76,7 +76,7 @@ function Lobby({ r, act, onLeave, openPlayers, openAvatar, openQr }: { r: GameSt
   return (
     <>
       <Top mid={`חדר ${r.code}`} onLeave={onLeave} end={<Press testID="players" onPress={openPlayers} label={`שחקנים בחדר: ${r.players.length}`} style={s.tbtnWide}><Txt style={s.tbtnWideTxt}>👥 {r.players.length}</Txt></Press>} />
-      <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
+      <Scroll contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
         <Card style={s.center} label="הזמנת חברים">
           <Txt style={s.codeL}>קוד החדר</Txt>
           <Txt testID="room-code" style={s.code} accessibilityLabel={r.code.split('').join(' ')} allowFontScaling={false} selectable>{r.code}</Txt>
@@ -120,7 +120,7 @@ function Lobby({ r, act, onLeave, openPlayers, openAvatar, openQr }: { r: GameSt
             <Txt testID="wait-hint" style={s.hint}>{st.count} שאלות · {st.secs} שניות לשאלה · {levelName(st.level)}{st.pack && st.pack !== 'all' ? ` · ${packName(st.pack)}` : ''}</Txt>
           </Card>
         )}
-      </ScrollView>
+      </Scroll>
       {host ? (
         <Dock>
           {r.players.length < 2 ? <Txt style={[s.hint, s.hintDock]}>אפשר להתחיל גם לבד, אבל עם חברים זה יותר כיף.</Txt> : null}
@@ -178,7 +178,7 @@ function Ask({ r, offset, act, onLeave }: { r: GameState; offset: number; act: A
   return (
     <>
       <Top mid={`שאלה ${r.n + 1} מתוך ${r.total}`} onLeave={onLeave} end={<Chip score={me ? me.score : 0} />} />
-      <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
+      <Scroll contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
         {r.local && r.players.length > 1 && me ? <Turn p={me} /> : null}
         {q.endsAt ? (
           <View style={s.timer}>
@@ -198,7 +198,7 @@ function Ask({ r, offset, act, onLeave }: { r: GameState; offset: number; act: A
           ))}
         </View>
         <Txt testID="status" style={s.status} accessibilityLiveRegion="polite">{status}</Txt>
-      </ScrollView>
+      </Scroll>
     </>
   );
 }
@@ -266,7 +266,7 @@ function RevealView({ r, offset, act, flag, toast, onLeave }: { r: GameState; of
   return (
     <>
       <Top mid={`שאלה ${r.n + 1} מתוך ${r.total}`} onLeave={onLeave} end={<Chip score={me ? me.score : 0} />} />
-      <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
+      <Scroll contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
         {r.local && multi && me ? <Turn p={me} pre="" /> : null}
         <View testID="banner" style={[s.banner, { backgroundColor: res.ok ? C.good : res.c == null ? C.miss : C.bad }]} accessible accessibilityRole="header">
           <Txt style={s.bannerBig} allowFontScaling={false}>{res.ok ? '✅' : res.c == null ? '⏰' : '❌'}</Txt>
@@ -301,7 +301,7 @@ function RevealView({ r, offset, act, flag, toast, onLeave }: { r: GameState; of
         ) : null}
         {multi ? <View><Txt style={s.secT} accessibilityRole="header">טבלה</Txt><Board r={r} limit={5} /></View> : null}
         {r.local ? null : <Reactions act={act} />}
-      </ScrollView>
+      </Scroll>
       <Dock>
         {r.local ? <Button testID="next" title={v.lastQ ? 'לתוצאות 🏁' : 'השאלה הבאה ›'} onPress={() => { act('next'); }} /> : (
           <>
@@ -332,7 +332,7 @@ function End({ r, act, onLeave, onSetup, askLeave }: { r: GameState; act: Act; o
   return (
     <>
       <Top mid={r.local ? 'משחק יחיד' : `חדר ${r.code}`} onLeave={askLeave} />
-      <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
+      <Scroll contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
         {win ? (
           <View style={s.winner}>
             {single ? null : <Txt style={s.crown} allowFontScaling={false}>👑</Txt>}
@@ -378,7 +378,7 @@ function End({ r, act, onLeave, onSetup, askLeave }: { r: GameState; act: Act; o
           <View style={s.grow}><Button testID="end-exit" small kind="ghost" title={r.local ? 'שינוי הגדרות' : 'יציאה'} onPress={r.local && onSetup ? onSetup : onLeave} /></View>
         </View>
         {host && !r.local ? <View style={s.rowTop}><Button testID="lobby" kind="ghost" title="חזרה ללובי ושינוי הגדרות" onPress={() => { act('lobby'); }} /></View> : null}
-      </ScrollView>
+      </Scroll>
       <Dock>
         {host || r.local ? <Button testID="again" title="משחק נוסף 🔁" onPress={() => { act('start'); }} /> : <Txt style={[s.hint, s.hintDock]}>מחכים שהמארח יפתח משחק נוסף</Txt>}
       </Dock>

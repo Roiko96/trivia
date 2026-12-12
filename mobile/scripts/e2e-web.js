@@ -394,6 +394,27 @@ function startProxy() {
     await a.context().setOffline(false);
     ok('בלי אינטרנט: פתיחת חדר מציגה הודעה ברורה, ומשחק יחיד עובד');
 
+    // הסרגל התחתון צף: התוכן נגלל מתחתיו, והפריט האחרון נעצר מעליו
+    const g = await phone('glass');
+    await g.goto(APP); await id(g, 'name').waitFor(); await id(g, 'name').fill('זכוכית');
+    await id(g, 'solo').click(); await id(g, 'dock').waitFor(); await g.waitForTimeout(500);
+    const dk = await g.evaluate(() => {
+      const d = document.querySelector('[data-testid="dock"]').getBoundingClientRect();
+      const sc = [...document.querySelectorAll('div')].filter((e) => e.scrollHeight > e.clientHeight + 4 && getComputedStyle(e).overflowY !== 'visible').sort((x, y) => y.clientHeight - x.clientHeight)[0];
+      if (!sc) return null;
+      sc.scrollTop = sc.scrollHeight;
+      const last = Math.max(...[...sc.querySelectorAll('[data-testid]')].map((e) => e.getBoundingClientRect().bottom));
+      const b = document.querySelector('[data-testid="solo-start"]').getBoundingClientRect();
+      return { top: d.top, bottom: d.bottom, box: sc.getBoundingClientRect().bottom, last, vh: window.innerHeight, btnH: b.height, inside: b.top >= d.top && b.bottom <= d.bottom };
+    });
+    assert.ok(dk && dk.box > dk.top + 20, 'התוכן הנגלל נמשך מתחת לסרגל');
+    assert.ok(dk.last <= dk.top + 1, 'הפריט האחרון נגלל אל מעל הסרגל');
+    assert.ok(dk.bottom <= dk.vh && dk.inside && dk.btnH >= 44, 'הסרגל כולו במסך, והכפתור שבו בגודל נגיעה');
+    await shot(g, 'app-glass-dock');
+    await id(g, 'solo-start').click(); await id(g, 'opt0').waitFor();
+    ok('סרגל תחתון צף: התוכן עובר מתחתיו, הפריט האחרון נעצר מעליו, והכפתור שבו עובד');
+    await g.context().close();
+
     // בדפדפן קובצי הצליל נטענים מהרשת, ולכן במצב טיסה הם לא נטענים. באפליקציה עצמה הם ארוזים בפנים.
     const real = errors.filter((e) => !/Failed to load resource|net::ERR_INTERNET_DISCONNECTED|ERR_FAILED|no supported source was found/.test(e));
     assert.deepStrictEqual(real, [], 'שגיאות בקונסול');
