@@ -399,7 +399,7 @@ function Floater({ rx, onDone }: { rx: Reaction & { at: number }; onDone: () => 
   return (
     <Animated.View pointerEvents="none" style={[s.floater, { left: `${side}%`, opacity: y.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 1, 0] }), transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [0, -260] }) }] }]}>
       <Txt style={s.floatE} allowFontScaling={false}>{emoji}</Txt>
-      <Txt style={s.floatN} numberOfLines={1}>{rx.name}</Txt>
+      <Txt raw style={s.floatN} numberOfLines={1}>{rx.name}</Txt>
     </Animated.View>
   );
 }

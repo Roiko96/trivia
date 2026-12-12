@@ -6,11 +6,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tap } from '../haptics';
 import { C, PAD, R } from '../theme';
 import { Glass } from './Glass';
+import { typo } from './type';
 
 export const NATIVE = Platform.OS !== 'web';
 
-export function Txt({ style, ...p }: TextProps & { style?: StyleProp<TextStyle> }) {
-  return <Text maxFontSizeMultiplier={1.3} {...p} style={[s.txt, style]} />;
+const InTxt = createContext(false);
+
+export function Txt({ style, children, raw, ...p }: TextProps & { style?: StyleProp<TextStyle>; raw?: boolean }) {
+  const nested = useContext(InTxt);
+  const fix = raw || nested || p.allowFontScaling === false ? null : typo([s.txt, style]);
+  return <Text maxFontSizeMultiplier={1.3} {...p} style={[s.txt, style, fix]}><InTxt.Provider value>{children}</InTxt.Provider></Text>;
 }
 
 // מסך מלא. הרקע נמשך מתחת לשורת המצב ולכפתורי המערכת, והתוכן נשאר באזור הבטוח.
