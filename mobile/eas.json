@@ -20,6 +20,11 @@
         "sku": "com.roikodev.trivia",
         "appleTeamId": "22UJU5D3F4",
         "ascAppId": "6840268200"
+      },
+      "android": {
+        "serviceAccountKeyPath": "/root/RK-CRM/frontend/pc-api-key.json",
+        "track": "production",
+        "releaseStatus": "draft"
       }
     }
   }
