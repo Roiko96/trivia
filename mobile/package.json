@@ -44,7 +44,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "verify": "node scripts/sync-data.js --check && tsc --noEmit && jest",
-    "e2e": "expo export --platform web --output-dir /tmp/trivia-web && node scripts/e2e-web.js /tmp/trivia-web"
+    "e2e": "expo export --platform web --output-dir /tmp/trivia-web && node scripts/e2e-web.js /tmp/trivia-web && node scripts/e2e-update.js /tmp/trivia-web create"
   },
   "private": true,
   "jest": {

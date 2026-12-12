@@ -5,6 +5,7 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { UpdateGate } from './src/ui/UpdateGate';
 import { RoomProvider } from './src/roomStore';
 import Guide from './src/screens/Guide';
 import Home from './src/screens/Home';
@@ -21,6 +22,7 @@ export default function App() {
   return (
     <GestureHandlerRootView style={s.fill}>
       <SafeAreaProvider>
+        <UpdateGate url="https://trivia.roikodev.com/app-version.json" bg="#05050B" ink="#FFFFFF" mute="rgba(235,235,245,0.70)" accent="#0A84FF" onAccent="#FFFFFF">
         <SoloProvider>
           <RoomProvider>
             <NavigationContainer theme={theme}>
@@ -36,6 +38,7 @@ export default function App() {
             </NavigationContainer>
           </RoomProvider>
         </SoloProvider>
+        </UpdateGate>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
