@@ -477,8 +477,8 @@ async function answerWhenOpen(page, how) {
     }));
     for (const [who, opt, want] of [
       ['stores-desktop', { viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 }, ['store-ios', 'store-android']],
-      ['stores-ios', { userAgent: UA.ios }, ['store-ios']],
-      ['stores-android', { userAgent: UA.android }, ['store-android']],
+      ['stores-ios', { userAgent: UA.ios }, ['store-ios', 'store-android']],
+      ['stores-android', { userAgent: UA.android }, ['store-ios', 'store-android']],
     ]) {
       const pg = await phone(browser, who, opt);
       await pg.goto(B + '/');
@@ -523,7 +523,7 @@ async function answerWhenOpen(page, how) {
     await tm.goto(B + '/terms.html');
     assert.ok(/App Store הוא סימן שירות של Apple Inc/.test(await tm.textContent('body')) && /Google Play and the Google Play logo are trademarks of Google LLC/.test(await tm.textContent('body')));
     await tm.context().close();
-    ok('הורדת האפליקציה: התגים הרשמיים של אפל וגוגל, קישור ישיר לחנות, גובה שווה, App Store ראשון, רק התג המתאים בטלפון, סימנים מסחריים בתנאים');
+    ok('הורדת האפליקציה: התגים הרשמיים של אפל וגוגל, קישור ישיר לחנות, גובה שווה, App Store ראשון, שני התגים בכל מכשיר, סימנים מסחריים בתנאים');
 
     // ---------- עמודי התוכן לגוגל ----------
     {
