@@ -1,0 +1,11 @@
+/* הגנה על התוכן, יחד עם guard.js. שדות הקלדה נשארים רגילים, אחרת אי אפשר לכתוב בהם באייפון */
+html, body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body input, body textarea { -webkit-user-select: text; user-select: text; }
+img, svg { -webkit-user-drag: none; }
+html.g-hide { background: #fff !important; }
+html.g-hide body, html.g-hide dialog { opacity: 0 !important; transition: none !important; }
+html.g-hide dialog::backdrop { background: #fff !important; }
+@media print {
+  html { background: #fff !important; }
+  body { display: none !important; }
+}

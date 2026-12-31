@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const PUB = path.join(__dirname, '..', 'public');
+const V = (fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').match(/app\.js\?v=(\d+)"/) || [])[1];
 const SITE = 'https://trivia.roikodev.com';
 const { BANK } = require(path.join(PUB, 'questions.js'));
 const TOTAL = BANK.length;
@@ -70,6 +71,8 @@ const head = (title, desc, url, ld) => `<!doctype html>
 <style>
 ${STYLE}
 </style>
+<link rel="stylesheet" href="/guard.css?v=${V}">
+<script src="/guard.js?v=${V}"></script>
 </head>
 <body>
 <main>
